@@ -4,7 +4,7 @@
 // (3) 7-step exact-sum farm economics vs 4.5% US T-bill hurdle & 40% active-farm TVL participation.
 (function (root) {
   'use strict';
-  const MODEL_VERSION = 'empirical-huber-v3', DAY_MS = 86_400_000;
+  const MODEL_VERSION = 'empirical-huber-v4', DAY_MS = 86_400_000;
   const EXCL_CATS = { Bridge: 'Bridge product', 'Canonical Bridge': 'Canonical bridge', 'Liquid Staking': 'Liquid staking derivative', 'Liquid Restaking': 'Liquid restaking derivative', 'Restaked BTC': 'Restaked BTC wrapper', CEX: 'Centralized exchange' };
   const VERSIONED_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/, WRAPPED_RE = /\b(wrapped|staked|staking)\b/i;
   const EXCH_RE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i;
