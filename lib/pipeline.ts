@@ -12,25 +12,50 @@ export function buildRadar(snapshot: any) {
   const u = model.classifyUniverse(snapshot);
   const marketMed7d = roundN(model.median(snapshot.protocols.filter((p: any) => p.change_7d !== null).map((p: any) => p.change_7d)), 2);
   const valModel = model.gateValuationTerms(u.valPeers, snapshot.as_of, marketMed7d);
-  const oddsModel = model.fitPeerTokenOdds(u.oddsPeers, snapshot.as_of);
-  const boot = model.runBootstrapRanks(u.valPeers, u.rankedCandidates, valModel, 200);
-  const evSnap = { intercept: valModel.beta[0], slope: valModel.beta[1], cat_effects: valModel.catEffects };
+  const oddsModel = model.fitPeerTokenOdds(u.oddsPeers, snapshot.as_of, marketMed7d);
+
+  const evSnap = {
+    intercept: valModel.beta[0],
+    slope: valModel.beta[1],
+    cat_effects: valModel.catEffects,
+    odds_weights: oddsModel.weights,
+    odds_cat_lo: oddsModel.catLo,
+  };
+
+  const oddsBySlug: Record<string, number> = Object.create(null);
+  for (const p of u.rankedCandidates) {
+    const a = model.ageDays(snapshot.as_of, p.listed_at);
+    oddsBySlug[p.slug] = oddsModel.score(p, a);
+  }
+  const boot = model.runBootstrapRanks(u.valPeers, u.rankedCandidates, valModel, oddsBySlug, 200);
 
   const scored = u.rankedCandidates.map((p: any) => {
     const age_days = model.ageDays(snapshot.as_of, p.listed_at);
     const rel_7d = roundN((p.change_7d ?? marketMed7d) - marketMed7d, 2);
     const cat_effect = valModel.catEffects[p.category || 'Other'] || 0;
-    const implied_value_usd = model.recomputeRowImplied({ tvl_usd: p.tvl_usd, category: p.category, rel_7d }, evSnap, null);
-    const peer_token_rate = roundN(oddsModel.score(p), 4);
-    const farm = model.buildFarmEconomics(p, age_days, implied_value_usd, peer_token_rate, marketMed7d, null);
-    return { p, in_watchlist: Boolean(u.wlSet[p.slug]), age_days, rel_7d, cat_effect, implied_value_usd, peer_token_rate, ...boot[p.slug], farm };
+    const rc = model.recomputeRow({ tvl_usd: p.tvl_usd, category: p.category, change_7d: p.change_7d, rel_7d, age_days }, evSnap, marketMed7d, null);
+    const farm = model.buildFarmEconomics(p, age_days, rc.conditional_value_usd, rc.peer_token_rate, marketMed7d, null);
+    return {
+      p, in_watchlist: Boolean(u.wlSet[p.slug]), age_days, rel_7d, cat_effect,
+      conditional_value_usd: rc.conditional_value_usd,
+      peer_token_rate: rc.peer_token_rate,
+      implied_value_usd: rc.implied_value_usd,
+      ...boot[p.slug],
+      farm,
+    };
   }).sort((a: any, b: any) => b.implied_value_usd - a.implied_value_usd || bySlug(a.p, b.p));
 
   const board = scored.map((s: any, i: number) => ({
     rank: i + 1, ...s.p, rel_7d: s.rel_7d, in_watchlist: s.in_watchlist, token_status: 'pre-token',
-    age_days: s.age_days, implied_value_usd: s.implied_value_usd, val_p10_usd: s.val_p10_usd,
-    val_p90_usd: s.val_p90_usd, rank_p10: s.rank_p10, rank_p90: s.rank_p90,
-    peer_token_rate: s.peer_token_rate, cat_effect: s.cat_effect,
+    age_days: s.age_days,
+    conditional_value_usd: s.conditional_value_usd,
+    peer_token_rate: s.peer_token_rate,
+    implied_value_usd: s.implied_value_usd,
+    val_p10_usd: s.val_p10_usd,
+    val_p90_usd: s.val_p90_usd,
+    rank_p10: s.rank_p10,
+    rank_p90: s.rank_p90,
+    cat_effect: s.cat_effect,
     farm_economics: {
       chain: s.farm.chain, stake_usd: s.farm.stake_usd, hold_days: s.farm.hold_days,
       total_gas_usd: s.farm.total_gas_usd, opp_cost_usd: s.farm.opp_cost_usd,
@@ -70,7 +95,8 @@ export function buildRadar(snapshot: any) {
       cat_effects: valModel.catEffects, q10_resid: valModel.q10Resid, q90_resid: valModel.q90Resid,
       val_cv: valModel.cv, val_wf: valModel.wf, val_wf_n: valModel.wfTestCount, val_wf_cutoff: valModel.wfCutoffDate,
       starter_cv: valModel.starterCv, starter_wf: valModel.starterWf, ablations: valModel.ablations,
-      odds_n: oddsModel.nPeers, odds_cv_auc: oddsModel.cvAuc, odds_cv_brier: oddsModel.cvBrier,
+      odds_n: oddsModel.nPeers, odds_weights: oddsModel.weights, odds_cat_lo: oddsModel.catLo,
+      odds_cv_auc: oddsModel.cvAuc, odds_cv_brier: oddsModel.cvBrier,
       odds_wf_auc: oddsModel.wfAuc, odds_wf_brier: oddsModel.wfBrier, odds_wf_n: oddsModel.wfTestCount,
       bootstrap_draws: 200,
     },
@@ -78,9 +104,12 @@ export function buildRadar(snapshot: any) {
     rows: board.map((r: any) => ({
       rank: r.rank, slug: r.slug, name: r.name, category: r.category, chains: r.chains,
       tvl_usd: r.tvl_usd, change_7d: r.change_7d, rel_7d: r.rel_7d, listed_at: r.listed_at,
-      age_days: r.age_days, in_watchlist: r.in_watchlist, implied_value_usd: r.implied_value_usd,
+      age_days: r.age_days, in_watchlist: r.in_watchlist,
+      conditional_value_usd: r.conditional_value_usd,
+      peer_token_rate: r.peer_token_rate,
+      implied_value_usd: r.implied_value_usd,
       val_p10_usd: r.val_p10_usd, val_p90_usd: r.val_p90_usd, rank_p10: r.rank_p10, rank_p90: r.rank_p90,
-      peer_token_rate: r.peer_token_rate, cat_effect: r.cat_effect, farm: r.farm_economics,
+      cat_effect: r.cat_effect, farm: r.farm_economics,
     })),
     live: liveRows,
     excluded: excludedRows,
