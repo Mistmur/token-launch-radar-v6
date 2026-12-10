@@ -95,8 +95,13 @@ if (!skipDossier) {
 
 const acc = radar.accounting;
 const ev = radar.evidence;
+let dossierNote = ' [dossier skipped]';
+if (!skipDossier) {
+  const dossierSize = statSync(join(outDir, 'dossier.json')).size;
+  dossierNote = `, dossier.json (${dossierSize} bytes)`;
+}
 process.stdout.write(
   `token-radar: ${acc.total_protocols} protocols accounted (${acc.watchlist_covered}/${acc.watchlist_total} watchlist + ${acc.early_clean} early = ${acc.ranked_total} ranked; ${acc.live_total} live; ${acc.excluded_total} excluded)\n` +
-  `token-radar: valuation CV MAE=${ev.val_cv.mae} (${ev.val_cv.med_factor}x) WF MAE=${ev.val_wf.mae} (${ev.val_wf.med_factor}x) vs starter CV=${ev.starter_cv.med_factor}x | odds CV AUC=${ev.odds_cv_auc} WF AUC=${ev.odds_wf_auc}\n` +
-  `token-radar: wrote board.json, data.js, dashboard/ (${dashFiles.length} files), screenshots/ (${shotFiles.length} images)${skipDossier ? ' [dossier skipped]' : ', dossier.json'}\n`,
+  `token-radar: valuation 10-fold CV MAE=${ev.val_cv.mae} (${ev.val_cv.med_factor}x) later-listed cohort MAE=${ev.val_wf.mae} (${ev.val_wf.med_factor}x) vs starter CV=${ev.starter_cv.med_factor}x | peer recorded-token rate CV AUC=${ev.odds_cv_auc} later-cohort AUC=${ev.odds_wf_auc}\n` +
+  `token-radar: wrote board.json, data.js, dashboard/ (${dashFiles.length} files), screenshots/ (${shotFiles.length} images)${dossierNote}\n`,
 );
