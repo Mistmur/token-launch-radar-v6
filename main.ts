@@ -93,15 +93,44 @@ if (!skipDossier) {
   writeFileSync(join(outDir, 'dossier.json'), dossierBytes);
 }
 
-const acc = radar.accounting;
-const ev = radar.evidence;
-let dossierNote = ' [dossier skipped]';
-if (!skipDossier) {
-  const dossierSize = statSync(join(outDir, 'dossier.json')).size;
-  dossierNote = `, dossier.json (${dossierSize} bytes)`;
+const bytes = skipDossier ? 0 : statSync(join(outDir, 'dossier.json')).size;
+console.log('Token Launch Radar V7', { ranked: board.length, watchlist: snapshot.watchlist.length,
+  snapshot: snapshot.protocols.length, dashboard: dashFiles.length, screenshots: shotFiles.length, dossierBytes: bytes });
+
+// Validate the actual serialized output. A stale dashboard or truncated dossier
+// would make a correct set of in-memory rows unusable during review.
+const emitted = readFileSync(join(outDir, 'board.json'));
+if (emitted.length > 8 * 1024 * 1024) throw new Error('Board exceeds 8 MiB');
+const rowsOnDisk = JSON.parse(emitted.toString('utf8')).rows;
+if (JSON.stringify(rowsOnDisk) !== JSON.stringify(radar.board)) {
+  throw new Error('Dashboard data diverged from the serialized board');
 }
-process.stdout.write(
-  `token-radar: ${acc.total_protocols} protocols accounted (${acc.watchlist_covered}/${acc.watchlist_total} watchlist + ${acc.early_clean} early = ${acc.ranked_total} ranked; ${acc.live_total} live; ${acc.excluded_total} excluded)\n` +
-  `token-radar: valuation 10-fold CV MAE=${ev.val_cv.mae} (${ev.val_cv.med_factor}x) later-listed cohort MAE=${ev.val_wf.mae} (${ev.val_wf.med_factor}x) vs starter CV=${ev.starter_cv.med_factor}x | peer recorded-token rate CV AUC=${ev.odds_cv_auc} later-cohort AUC=${ev.odds_wf_auc}\n` +
-  `token-radar: wrote board.json, data.js, dashboard/ (${dashFiles.length} files), screenshots/ (${shotFiles.length} images)${dossierNote}\n`,
-);
+const dashboardBytes = dashFiles.reduce((sum, file) => sum + statSync(join(outDir, 'dashboard', file)).size, 0);
+if (dashboardBytes > TEXT_MAX_BYTES - 1024) throw new Error('Insufficient dossier space for source headers');
+if (!skipDossier && bytes > 1_572_864) throw new Error('Dossier exceeds 1.5 MiB');
+
+// PNG metadata and source identity checks complement the kit writer.
+for (const file of shotFiles) {
+  const image = readFileSync(join(outDir, 'screenshots', file));
+  if (!image.equals(readFileSync(join(here, 'screenshots', file)))) {
+    throw new Error('Screenshot copy failed for ' + file);
+  }
+  if (image.length > SCREENSHOT_CAPS.max_bytes) throw new Error('Oversize capture ' + file);
+  if (image.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('Expected a PNG browser capture for ' + file);
+  }
+  const width = image.readUInt32BE(16);
+  const height = image.readUInt32BE(20);
+  if (Math.min(width, height) < 800 || Math.max(width, height) > 1440) {
+    throw new Error('Capture outside the allowed viewport range ' + file);
+  }
+}
+const publishedData = readFileSync(join(outDir, 'data.js'), 'utf8');
+if (publishedData !== serializeDataJs(radar)) throw new Error('Corrupt dashboard payload');
+if (!skipDossier) {
+  const report = JSON.parse(readFileSync(join(outDir, 'dossier.json'), 'utf8'));
+  for (const name of dashFiles) {
+    const source = readFileSync(join(outDir, 'dashboard', name), 'utf8').trimEnd();
+    if (!report.text.includes(source)) throw new Error('Source incomplete in dossier ' + name);
+  }
+}
