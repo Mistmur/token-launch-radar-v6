@@ -22,15 +22,22 @@ const badge=p=>'<span class="lane l'+lanes.indexOf(p.lane)+'">'+p.lane+'</span>'
 const tag=o=>'<span class="tag '+o.verdict+'">'+o.verdict+'</span>';
 const settings={lane:'Ranked',q:'',category:'',chain:'',verdict:'',stressOnly:false,stake:2500,pool:5,active:40,days:56,sort:'rank',dir:1};
 let S={...settings},visible=[],pins=[],rows=[];
-try{pins=JSON.parse(localStorage.getItem('radar-pins-v7')||'[]').filter(k=>ids.has(k)).slice(0,4)}catch{}
+try{pins=JSON.parse(localStorage.getItem('radar-pins-v8')||'[]').filter(k=>ids.has(k)).slice(0,4)}catch{}
 const find=k=>rows.find(p=>p.slug===k);
 const scenario=()=>[S.stake,S.pool,S.active,S.days];
 function recalc(){
  rows=board.map(p=>{
   const farm=M.plan(p,...scenario());
   const stress=M.plan(p,S.stake,S.pool/2,Math.min(100,S.active*2),S.days);
-  return {...p,...farm,stressHour:stress.hour,stressNet:stress.net};
+  const low=M.plan({...p,implied_value_usd:p.band[0]},...scenario());
+  return {...p,...farm,lowNet:low.net,stressHour:stress.hour,stressNet:stress.net};
  });
+ const picks=rows.filter(p=>p.verdict==='Priority'&&p.stressNet>0).sort((a,b)=>b.stressHour-a.stressHour);
+ $('short').innerHTML='<h3>Stress survivors <span>'+picks.length+' of '+rows.filter(p=>p.verdict==='Priority').length+' priority · all ranks</span></h3>'+
+ '<div class="pick"><span>Priority</span><span>Cost</span><span>Net / h</span><span>Stress / h</span></div>'+
+ (picks.slice(0,3).map(p=>'<button class="pick" data-open="'+esc(p.slug)+'"><strong>'+esc(p.name)+' ↗</strong><span>'+usd(p.cost)+'</span><span>'+usd(p.hour)+'</span><b class="up">'+usd(p.stressHour)+'</b></button>').join('')||'<p>No priority rows cover costs under stress.</p>')+
+ '<small>Half pool · '+Math.min(100,S.active*2)+'% active TVL · $'+num(S.stake)+' budget · '+S.days+' days</small>'+
+ (picks.length?'<div class="tail">'+picks.filter(p=>p.lowNet<=0).length+' of '+picks.length+' fail to cover cost at the low valuation bound.</div>':'');
 }
 function updateStress(available){
  const btn=$('stress');
@@ -47,6 +54,7 @@ function mark(){
  return '<svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><circle cx="20" cy="20" r="16"/><circle cx="20" cy="20" r="9" stroke-dasharray="40 17" transform="rotate(-20 20 20)"/><path d="M20 20L33 7"/><circle cx="20" cy="20" r="2.2" fill="currentColor"/></svg>'
 }
 function cover(){
+ const lead=board[0];
  const info=lanes.map((l,i)=>'<button data-lane="'+l+'"><i class="c'+i+'"></i>'+l+' <b>'+groups[l].length+'</b></button>').join('');
  const bad=U.excluded.slice().sort((a,b)=>b.tvl_usd-a.tvl_usd).slice(0,3);
 
@@ -58,12 +66,26 @@ function cover(){
  <div class="reject">Excluded &nbsp; ${bad.map(p=>esc(p.name)+' '+money(p.tvl_usd)).join(' · ')}</div></div>
  <div class="metrics"><div class="flex"><h2>Implied value = launch cap × peer rate</h2></div>
  <div class="strip">
- <div>Later median miss<b>${P.later.metric.toFixed(2)}×</b><small>Kit ${P.tests[0].last.toFixed(2)}× · n = ${P.later.n}</small></div>
- <div>Peer AUC<b>${f(R.cv.metric)}</b><small>${R.cv.n} peers · 10 folds</small></div>
- <div>Brier loss<b>${f(R.cv.loss)}</b><small>Base ${f(R.tests[0].cv)}</small></div>
- <div>80% cap band<b>${pct(U.cover[1])}</b><small>Later coverage</small></div></div></div>
+ <div>Later median error<b>${P.later.metric.toFixed(2)}×</b><small>Kit ${P.tests[0].last.toFixed(2)}× · n = ${P.later.n}</small></div>
+ <div>Top 10 stability<b>${pct(sum(board.slice(0,10),p=>p.top10)/10)}</b><small>Mean inclusion</small></div>
+ <div>Brier loss<b>${f(R.cv.loss)}</b><small>${R.cv.n} peers · base ${f(R.tests[0].cv)}</small></div>
+ <div>80% cap band<b>${pct(U.cover[1])}</b><small>${Math.round(U.cover[1]*P.later.n)}/${P.later.n} later caps</small></div></div></div>
  </section>
- <div class="trust ${valid?'':'warn'}"><b>${valid?'✓ Both models refit':'! Audit mismatch'} · ${matches}/${board.length} rows</b><span>${ordered?'✓ Descending value':'Rank error'}</span><span>${draws} joint refits</span><span>TVL, age and weekly flow · Peer rate is a snapshot share, not launch odds.</span></div>
+ <section class="proof">
+ <div><h3>Ranking audit <button data-open="${esc(lead.slug)}">#1 ${esc(lead.name)} ↗</button></h3>
+ <div class="math">${money(lead.cap)} × ${pct(lead.rate,2)} <b>= ${money(lead.implied_value_usd)}</b></div>
+ ${pair('TVL halved',money(lead.halfSize))}${pair('Flat week',money(lead.flat))}${pair('Up to 365 days younger',money(lead.younger))}
+ </div>
+ <div><h3>Family holdouts <button id="inspect">All terms ↗</button></h3>
+ <div class="testgrid"><span>Cap error ↓</span><span>Kit</span><span>Model</span>
+ <span>10 folds · ${P.cv.n}</span><b>${P.tests[0].first.toFixed(2)}×</b><b class="up">${P.cv.metric.toFixed(2)}×</b>
+ <span>Later · ${P.later.n}</span><b>${P.tests[0].last.toFixed(2)}×</b><b class="up">${P.later.metric.toFixed(2)}×</b>
+ <span>Record AUC ↑</span><span>10 folds</span><span>Later ${R.later.n}</span>
+ <span>Peer model</span><b>${f(R.cv.metric)}</b><b>${f(R.later.metric)}</b></div>
+ </div>
+ <div id="short"></div>
+ </section>
+ <div class="trust ${valid?'':'warn'}"><b>${valid?'✓ Both models refit':'! Audit mismatch'} · ${matches}/${board.length} rows</b><span>${ordered?'✓ Descending value':'Rank error'}</span><span>${draws} joint refits</span><span>Peer rate uses TVL, weekly flow and tracking age. It measures token records, not launch odds.</span></div>
  <main id="main-board">
  <nav class="flex"><div id="tabs"></div><div class="actions"><button id="compare">Compare</button><button id="csv">CSV ↓</button><button id="json">JSON ↓</button></div></nav>
  <div class="tools"><input type="search" id="q" aria-label="Find a protocol" placeholder="Search name, chain or slug">
@@ -77,7 +99,7 @@ function cover(){
 }
 function whisker(p){
  const [a,b,c,d]=p.band,x=v=>Math.max(0,Math.min(100,50+16*Math.log(v/2e7)));
- return `<div class="whisker" title="P10–90 proxy · ${money(a)} to ${money(d)}"><i style="left:${x(a)}%;width:${x(d)-x(a)}%"></i><em style="left:${x(b)}%;width:${x(c)-x(b)}%"></em><b style="left:${x(p.implied_value_usd)}%"></b></div>`
+ return `<div class="whisker" title="80% value band · ${money(a)} to ${money(d)}"><i style="left:${x(a)}%;width:${x(d)-x(a)}%"></i><em style="left:${x(b)}%;width:${x(c)-x(b)}%"></em><b style="left:${x(p.implied_value_usd)}%"></b></div>`
 }
 const rankCols=[['rank','Rank'],['name','Protocol'],['tvl_usd','TVL'],['change_7d','7 days'],['age','Tracked'],['cap','Launch cap'],['rate','Peer rate'],['implied_value_usd','Implied value'],['cost','Cost'],['hour','Net / h'],['stressHour','Stress / h'],['verdict','Decision']];
 const rawCols=[['name','Protocol'],['category','Category'],['tvl_usd','TVL'],['change_7d','7 days'],['age','Tracked'],['mcap_usd','Market cap'],['reason','Record']];
@@ -144,11 +166,11 @@ function detail(key){
  <div class="total">${pair('Implied value','$'+num(p.implied_value_usd))}</div>
  ${pair('P10–90 proxy',money(p.band[0])+' – '+money(p.band[3]))}
  ${pair('Rank P10–90',p.range.join(' – ')+' · '+pct(p.top10)+' top 10')}
- ${pair('Flat 7-day flow',tilt(p.flat))}${pair('One year younger',tilt(p.younger))}
+ ${pair('Half TVL',tilt(p.halfSize))}${pair('Flat 7-day flow',tilt(p.flat))}${pair('Up to 365 days younger',tilt(p.younger))}
  <h3>Peer pricing</h3>${plot(p)}
  <small>Blue = same sector · Rose = modeled cap</small>
  ${peers.map(a=>pair(esc(a.name),money(a.mcap_usd))).join('')}
- <p>TVL exponent ${f(U.fit.b[1])} · sector ×${f(p.sectorFactor)}. Age is time since tracking began. Rate measures peer token records.</p></section>
+ <p>Cap slope ${f(U.fit.b[1]+U.fit.b[3]*Math.log(Math.max(1,p.chains.length)))} · asset pool ×${f(Math.exp(U.fit.b[2]*U.fit.vec(p)[2]))} · sector ×${f(p.sectorFactor)}. Tracked days use the listing date. Age effects stop at three years.</p></section>
  <section><div class="flex"><h3>Farm plan · ${esc(p.chain)}</h3>${tag(p)}</div>
  <div class="notice">${risk} ${p.verdict==='Pause'||p.verdict==='Skip'?'Illustrative costs only.':''}</div>
  <div class="planline">$${num(S.stake)} limit · ${S.days} days · ${p.tx} tx at ${usd(p.unit)}${p.assumed?' fallback':''} · ${p.min} min · ${usd(p.cost)} total</div>
@@ -156,8 +178,9 @@ function detail(key){
  <div class="economic"><div>
  ${pair('Pool / active TVL',S.pool+'% / '+S.active+'%')}${pair('Pro rata allocation',usd(p.gross))}
  ${pair('Gas + friction',usd(p.gas)+' + '+usd(p.friction))}${pair('4.5% carry',usd(p.carry))}</div>
- <div>${pair('Break-even pool',pct(p.be/100,2))}${pair('No allocation¹',usd(-p.cost))}${pair('Net',usd(p.net))}<div class="total">${pair('Per active hour',usd(p.hour))}</div></div></div>
+ <div>${pair('Break-even stake ≈',p.breakStake==null?'Unattainable':'$'+num(p.breakStake))}${pair('Break-even pool',pct(p.be/100,2))}${pair('No allocation¹',usd(-p.cost))}${pair('Net',usd(p.net))}<div class="total">${pair('Per active hour',usd(p.hour))}</div></div></div>
  <div class="stress">${pair('Stress · half pool, '+stress.active+'% active TVL',usd(stress.net)+' net · '+usd(stress.hour)+'/h')}</div>
+ <div class="tail">${pair('Low valuation · base pool at '+money(p.band[0]),usd(p.lowNet)+' net')}</div>
  <small>¹ Full cost reserve. Allocation = implied value × pool × min(1%, budget / active TVL). Rates and fees are assumptions. No verified drop, yield or principal protection.</small>
  </section></div>`,'wide')
 }
@@ -173,23 +196,23 @@ function audit(){
  show('Model checks',`<div class="audit"><div>
  ${grid(P,'Conditional market cap',true)}
  <h3>Coverage on later listings</h3>
- ${pair('Middle 50% / 80% of held-out residuals',pct(U.cover[0])+' / '+pct(U.cover[1]))}
- <p>Outward residual quantiles scale the cap by its peer rate. Coverage tests cap alone using bands learned inside each older split. Rank ranges refit both models ${draws} times with shared draws and fixed terms.</p>
+ ${pair('Nominal 50% / 80% cap bands',pct(U.cover[0])+' / '+pct(U.cover[1]))}
+ <p>Each held-out absolute log error expands its fold estimate both ways. Outward quantiles form cap bands using older peers. Value bands hold peer rate fixed. Rank ranges refit both models ${draws} times with shared draws and fixed terms.</p>
  <h3>Reconciliation</h3>${pair('Computed rows incl. plan vs board',matches+' / '+board.length)}
  ${pair('Distinct records',all.size+' / '+s.protocols.length)}${pair('Watchlist',watches+' / '+s.watchlist.length)}
  ${pair('Board implied total','$'+num(sum(board,p=>p.implied_value_usd)))}
- <p>Log cap = ${f(U.fit.b[0])} + ${f(U.fit.b[1])} × ln(TVL / $100M) + sector adjustment. Huber regression limits outlier influence. Sector residuals shrink by n / (n + 16).</p>
+ <p>ln(cap) = ${f(U.fit.b[0])} + (${f(U.fit.b[1])} + ${f(U.fit.b[3])} × ln(chains)) × ln(TVL / $100M) + (${f(U.fit.b[2])} × asset pool flag) + sector offset. Huber regression limits outlier influence. Sector residuals shrink by n / (n + 16).</p>
  </div><div>${grid(R,'Token record',false)}
  <h3>Peer calibration</h3><table><thead><tr><th>Bin</th><th>Peers</th><th>Fitted</th><th>Recorded</th></tr></thead><tbody>${bins}</tbody></table>
  <p>Token labels use symbol, Gecko ID or market cap. All non-bridge, non-exchange, non-liquid-staking categories except Restaked BTC enter the peer pool, including versioned products. Positive caps train pricing.</p>
  </div></div>
  <p>Group folds hold out matching slug prefixes together. Four expanding splits test the latest 40% of dated listings, keeping dates intact. Optional terms must reduce log error or Brier loss on both splits. Noise is a hash control. These are selection diagnostics on one snapshot, not a historical backtest.</p>
- <p>Rate uses capped tracking age (missing = 3 years plus a flag), size × age, size hinges, weekly flow clipped at ±40 points (missing = flat), a drop flag, prefix frequency and training-only sector counts. Each ranked rate excludes its own group. A shared prefix is a clue, not proof of common ownership.</p>`,'wide')
+ <p>Rate uses capped tracking age (missing = 3 years plus a flag), size × age, size hinges, weekly flow clipped at ±40 points (missing = flat), a drop flag, prefix frequency, sector counts excluding own family, asset class, product and chain flags. Each ranked rate excludes its own group. A shared prefix is a clue, not proof of common ownership.</p>`,'wide')
 }
 function compare(){
  const chosen=pins.map(find);
  if(!chosen.length)return show('Compare protocols','Star up to four ranked rows, then open Compare.');
- const items=[['Rank',p=>'#'+p.rank],['Range',p=>p.range.join('–')],['Implied',p=>money(p.implied_value_usd)],['Peer rate',p=>pct(p.rate,1)],['Chain',p=>esc(p.chain)],['Cost',p=>usd(p.cost)],['Net / h',p=>usd(p.hour)],['Stress / h',p=>usd(p.stressHour)],['Break-even pool',p=>pct(p.be/100,2)],['Decision',tag]];
+ const items=[['Rank',p=>'#'+p.rank],['Range',p=>p.range.join('–')],['Implied',p=>money(p.implied_value_usd)],['Peer rate',p=>pct(p.rate,1)],['Chain',p=>esc(p.chain)],['Cost',p=>usd(p.cost)],['Net / h',p=>usd(p.hour)],['Stress / h',p=>usd(p.stressHour)],['Low-bound net',p=>usd(p.lowNet)],['Break-even pool',p=>pct(p.be/100,2)],['Decision',tag]];
  show('Compare · $'+num(S.stake)+' per protocol','<div class="comparison">'+chosen.map(p=>'<section><button class="name" data-open="'+esc(p.slug)+'">'+esc(p.name)+'</button>'+items.map(([l,fn])=>pair(l,fn(p))).join('')+'</section>').join('')+'</div>')
 }
 function download(format){
@@ -202,7 +225,7 @@ function download(format){
 function togglePin(key){
  if(!pins.includes(key)&&pins.length===4)return show('Four protocols pinned','Unstar a protocol before adding another.');
  pins=pins.includes(key)?pins.filter(x=>x!==key):[...pins,key];
- try{localStorage.setItem('radar-pins-v7',JSON.stringify(pins))}catch{}
+ try{localStorage.setItem('radar-pins-v8',JSON.stringify(pins))}catch{}
  refresh();if($('modal').open)detail(key)
 }
 function mount(){app.innerHTML=cover();app.setAttribute('aria-busy','false');recalc();refresh()}
@@ -219,7 +242,7 @@ app.addEventListener('click',event=>{
   refresh()
  }
  else if(el.id==='config'){$('params').hidden=!$('params').hidden;el.setAttribute('aria-expanded',!$('params').hidden)}
- else if(el.id==='audit')audit();
+ else if(el.id==='audit'||el.id==='inspect')audit();
  else if(el.id==='close')$('modal').close();
  else if(el.id==='compare')compare();
  else if(el.id==='reset'){S={...settings};mount()}

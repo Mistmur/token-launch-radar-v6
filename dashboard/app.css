@@ -309,3 +309,57 @@ p { color: var(--muted); margin: 8px 0; line-height: 1.5 }
   body:has(dialog[open]) :is(header,.wrap) { display: none }
   dialog[open] { position: static; overflow: visible; max-height: none; box-shadow: none; width: 100% }
 }
+
+.proof {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  background: white;
+  border: solid var(--line);
+  border-width: 0 1px 1px;
+}
+.proof > div { min-width: 0; padding: 11px 21px 13px }
+.proof > div + div { border-left: 1px solid var(--line) }
+.proof h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 17px;
+  margin: 0 0 5px;
+}
+.proof button { color: var(--blue); border: 0; padding: 2px 0; font-weight: 600 }
+.proof h3 :is(button,span) { font-size: 13px; letter-spacing: 0 }
+.proof h3 span { color: var(--aqua) }
+.proof .pair { border-top: 1px solid var(--line); padding: 4px 0 }
+.math { font-size: 18px; margin: 6px 0 9px; font-weight: 500 }
+.math b { color: var(--blue) }
+.testgrid, .pick { display: grid; text-align: right; align-items: baseline; font-size: 13px; gap: 5px }
+.testgrid { grid-template-columns: 1.4fr 1fr 1fr }
+.testgrid span, .pick span { color: var(--muted) }
+.testgrid :nth-child(3n+1), .pick > :first-child { text-align: left }
+.testgrid :nth-child(n+10):nth-child(-n+12) { border-top: 1px solid var(--line); padding-top: 4px }
+.pick { width: 100%; grid-template-columns: 1.8fr 1fr 1fr 1fr }
+.proof button.pick { border-top: 1px solid var(--line); border-radius: 0; padding: 4px 0 }
+.pick strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#short small { margin-top: 3px }
+@media (max-width:1150px) {
+  .proof > div { padding: 10px }
+  .proof { grid-template-columns: 1fr 1fr }
+  #short { grid-column: 1/-1; border-top: 1px solid var(--line); border-left: 0 }
+}
+@media (max-width:740px) {
+  .proof { display: block }
+  .proof > div:not(#short) { display: none }
+  .pick { font-size: 12px; grid-template-columns: 1.5fr 1fr 1fr 1.2fr }
+  .proof button.pick { padding: 7px 0 }
+  .proof h3 { font-size: 15px }
+}
+.tail { color: #97334a; font-weight: 600; font-size: 13px; margin-top: 4px }
+.tail .pair span { color: inherit }
+.proof .pair { padding-block: 6px }
+.testgrid { row-gap: 8px }
+@media(max-width:740px){
+  .tail { font-size: 12px }
+  .proof h3 span { font-size: 12px }
+}

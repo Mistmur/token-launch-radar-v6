@@ -1,4 +1,4 @@
-// V7. Identical offline engine for the browser and the Node entrypoint.
+// V8. Identical offline engine for the browser and the Node entrypoint.
 (function(root){
 'use strict';
 const DAY_MS=86400000,HUBER_DELTA=1.1;
@@ -42,6 +42,9 @@ function classifyUniverse(s){
   (lane==='Recorded'?live:lane==='Excluded'?excluded:candidates).push(r);
   return r;
  });
+ const tokens=new Map();
+ for(const p of live)if(!tokens.has(family(p)))tokens.set(family(p),p.name);
+ for(const p of candidates)p.related=tokens.get(family(p))||null;
  const eligible=rows.filter(p=>!EXCL_CATS[p.category]);
  const caps=eligible.filter(p=>p.mcap_usd>0);
  return {rows,candidates,live,excluded,caps,eligible};
@@ -49,28 +52,33 @@ function classifyUniverse(s){
 const size=p=>log(p.tvl_usd/1e8), flow=p=>clamp(p.change_7d??0,-40,40)/20;
 const age=p=>Math.min((p.age??1095)/365,3);
 const base=p=>log(Math.max(1,Math.round(p.tvl_usd*.25*(1+clamp(p.change_7d??0,-60,120)/200)*(.6+Math.min(p.age??365,1095)/1095*.4))));
+const asset=p=>+/curator|allocator|rwa|yield|cdp|lending|vault|staking pool|stablecoin/i.test(p.category);
 function fitPrice(tr,terms){
- const vec=p=>[1,size(p),...terms.filter(t=>t!=='Sector').map(t=>t==='Age'?age(p):t==='Flow'?flow(p):t==='Breadth'?log(1+p.chains.length):t==='Family'?log(1+p.siblings):t==='Curve'?Math.max(0,size(p)):slugNoise(p.slug))];
+ const vec=p=>[1,size(p),...terms.filter(t=>t!=='Sector').map(t=>t==='Asset pool'?asset(p):t==='Size × chains'?size(p)*log(Math.max(1,p.chains.length)):t==='Age'?age(p):t==='Flow'?flow(p):slugNoise(p.slug))];
  const X=tr.map(vec), y=tr.map(p=>log(p.mcap_usd));
- const b=fitHuberSizeCurve(X,y,4,.8,18), cats=new Map();
+ const b=fitHuberSizeCurve(X,y,64,1.35,18), cats=new Map();
  if(terms.includes('Sector'))tr.forEach((p,i)=>{
   const c=sector(p),a=cats.get(c)||[0,0];
   a[0]+=clamp(y[i]-dot(b,X[i]),-2.5,2.5);a[1]++;cats.set(c,a)
  });
  function adjust(p){const [s,n]=cats.get(sector(p))||[0,0];return s/(n+16)}
- return {b,adjust,predict:p=>dot(b,vec(p))+adjust(p)};
+ return {b,adjust,vec,predict:p=>dot(b,vec(p))+adjust(p)};
 }
 const label=p=>+hasToken(p);
 function fitRate(tr,terms){
- const cats=new Map(), prior=avg(tr.map(label));
+ const cats=new Map(), families=new Map(), total=sumLabels(tr);
+ function sumLabels(ps){return ps.reduce((a,p)=>a+label(p),0)}
  for(const p of tr){
   const c=sector(p), a=cats.get(c)||[0,0];a[0]+=label(p);a[1]++;cats.set(c,a);
-
+  for(const k of [family(p),family(p)+'|'+c]){const b=families.get(k)||[0,0];b[0]+=label(p);b[1]++;families.set(k,b)}
  }
- // Leave each training label out of its sector feature. Test families are held out together.
+ // Leave each training family out of its sector feature. Test families are held out together.
  const vec=(p,train=false)=>{
   const [s,n]=cats.get(sector(p))||[0,0],a=age(p),v=size(p);
-  const q=(s-(train?label(p):0)+6*prior)/(n-(+train)+6);
+  const [hits,count]=train?families.get(family(p)+'|'+sector(p)):[0,0];
+  const [pos,rows]=train?families.get(family(p)):[0,0];
+  const prior=(total-pos)/(tr.length-rows);
+  const q=(s-hits+12*prior)/(n-count+12);
   const x=[1];
   for(const t of terms){
    if(t==='Age')x.push(Math.min(a,2),Math.max(0,a-2),+(p.age==null));
@@ -82,6 +90,8 @@ function fitRate(tr,terms){
    if(t==='Volatility')x.push(Math.abs(flow(p)),+(p.change_7d==null));
    if(t==='Network')x.push(+p.chains.includes('Ethereum'),+p.chains.includes('Solana'));
    if(t==='Breadth')x.push(log(1+p.chains.length));
+   if(t==='Asset pool')x.push(asset(p));
+   if(t==='Product')x.push(+VERSIONED_RE.test(p.name),+WRAPPED_RE.test(p.name));
    if(t==='Noise')x.push(slugNoise(p.slug));
   }
   return x
@@ -120,35 +130,42 @@ function evaluate(ps,kind){
  }
  test(price?'Kit formula':'Train share',null);
  let active=test(price?'Log TVL':'Age',price?[]:['Age']);
- for(const name of price?['Sector','Curve','Breadth','Family','Flow','Age','Noise']:['Size','Flow','Family','Sector','Shape','Volatility','Network','Breadth','Noise']){
+ for(const name of price?['Sector','Asset pool','Size × chains','Flow','Age','Noise']:['Size','Flow','Family','Sector','Shape','Asset pool','Product','Volatility','Network','Breadth','Noise']){
   const next=test(name,[...active.terms,name],active);
   if(next.pass&&name!=='Noise')active=next;
  }
  return {...active,tests,sp}
 }
 
+// Fold-specific upper and lower log-cap predictions, using held-out absolute residuals.
+function calibrate(train,terms){
+ const folds=splits(train).cv.map(([a,b])=>{
+  const fit=fitPrice(a,terms);
+  return {fit,errors:b.map(p=>log(p.mcap_usd)-fit.predict(p))}
+ });
+ return p=>{
+  const lower=[],upper=[];
+  for(const {fit,errors} of folds){
+   const center=fit.predict(p);
+   for(const e of errors){lower.push(center-Math.abs(e));upper.push(center+Math.abs(e))}
+  }
+  lower.sort((a,b)=>a-b);upper.sort((a,b)=>a-b);
+  const n=lower.length;
+  return [.1,.25,.75,.9].map(q=>q<.5?lower[Math.max(0,Math.floor(q*(n+1))-1)]:upper[Math.min(n-1,Math.ceil(q*(n+1))-1)]);
+ }
+}
 // Cross-fit the token signal. Each row uses a fit that has never seen its prefix group.
 const order=(a,b)=>b.implied_value_usd-a.implied_value_usd||bySlug(a,b);
 function refit(s){
  const u=classifyUniverse(s), v=evaluate(u.caps,'price'), r=evaluate(u.eligible,'rate');
  const fit=fitPrice(u.caps,v.terms);
- const residual=v.cv.errors.slice().sort((a,b)=>a-b);
- // Outward order statistics avoid shrinking tail bands on small calibration sets.
- const bound=(e,q)=>e[clamp((q<.5?Math.floor:Math.ceil)((e.length+1)*q)-1,0,e.length-1)];
- const bands=[.1,.25,.75,.9].map(q=>exp(bound(residual,q)));
- // Learn interval widths strictly inside each older cohort, with the selected terms fixed.
+ const interval=calibrate(u.caps,v.terms);
  const hits=[[],[]];
  for(const [train,test] of v.sp.later){
-  const errs=[];
-  for(const [a,b] of splits(train).cv){
-   const m=fitPrice(a,v.terms);
-   b.forEach(p=>errs.push(log(p.mcap_usd)-m.predict(p)));
-  }
-  errs.sort((a,b)=>a-b);
-  const m=fitPrice(train,v.terms);
+  const band=calibrate(train,v.terms);
   for(const p of test){
-   const e=log(p.mcap_usd)-m.predict(p);
-   [.25,.1].forEach((q,i)=>hits[i].push(+(e>=bound(errs,q)&&e<=bound(errs,1-q))));
+   const [low,q1,q3,high]=band(p),y=log(p.mcap_usd);
+   hits[0].push(+(y>=q1&&y<=q3));hits[1].push(+(y>=low&&y<=high))
   }
  }
  const ranked=u.candidates.map(p=>{
@@ -158,27 +175,28 @@ function refit(s){
   const neutral={...p,change_7d:0};
   const score=x=>Math.round(Math.round(exp(fit.predict(x)))*roundN(model.predict(x),10));
   return {...p,cap,rate,implied_value_usd:value,
-   band:bands.map(b=>Math.round(value*b)),sectorFactor:roundN(exp(fit.adjust(p)),10),
-   flat:score(neutral),younger:p.age==null?null:score({...p,age:Math.max(0,p.age-365)})};
+   band:interval(p).map(x=>Math.round(exp(x)*rate)),sectorFactor:roundN(exp(fit.adjust(p)),10),
+   halfSize:score({...p,tvl_usd:p.tvl_usd/2}),flat:p.change_7d==null?null:score(neutral),younger:p.age==null?null:score({...p,age:Math.max(0,p.age-365)})};
  }).sort(order).map((p,i)=>({...p,rank:i+1}));
  return {...u,v,r,fit,ranked,cover:hits.map(avg)}
 }
 // Fixed feature specification, shared resampling weights for cap and incidence.
 // Every repeat preserves the same group holdouts as the point estimates.
-function bootstrap(u,B=128){
+function bootstrap(u,B=200){
  const rng=mulberry32(71213),ranks=new Map(u.ranked.map(p=>[p.slug,[]]));
  const main=u.r.sp.cv.map(([tr,te])=>[tr,te.filter(p=>ranks.has(p.slug))]);
+ const families=[...new Set(u.eligible.map(family))];
  for(let i=0;i<B;i++){
   const freq=new Map();
-  for(let j=0;j<u.eligible.length;j++){
-   const p=u.eligible[Math.floor(rng()*u.eligible.length)];
-   freq.set(p,(freq.get(p)||0)+1);
+  for(let j=0;j<families.length;j++){
+   const k=families[Math.floor(rng()*families.length)];
+   freq.set(k,(freq.get(k)||0)+1)
   }
-  const draw=ps=>ps.flatMap(p=>Array(freq.get(p)||0).fill(p));
+  const draw=ps=>ps.flatMap(p=>Array(freq.get(family(p))||0).fill(p));
   const curve=fitPrice(draw(u.caps),u.v.terms),a=[];
   for(const [tr,te] of main){
    const m=fitRate(draw(tr),u.r.terms);
-   for(const p of te)a.push({slug:p.slug,implied_value_usd:exp(curve.predict(p))*m.predict(p)});
+   for(const p of te)a.push({slug:p.slug,implied_value_usd:Math.round(Math.round(exp(curve.predict(p)))*roundN(m.predict(p),10))});
   }
   a.sort(order).forEach((p,j)=>ranks.get(p.slug).push(j+1));
  }
@@ -214,13 +232,14 @@ function plan(p,stake=2500,pool=5,active=40,days=56){
  const stress=p.change_7d!=null&&p.change_7d<=-10;
  const lp=/dex|liquidity/i.test(p.category),restricted=/rwa|cedefi|card|otc/i.test(p.category);
  const locked=/stak|btc|wrapper|insurance/i.test(p.category);
+ const threshold=roundN(.1*p.tvl_usd,0);
  const steps=[];
  function add(text,tx,min,extra=0){steps.push({text,tx,min,cost:roundN(unit*tx+extra,2)})}
- add(p.name+' on '+chain+' · '+route[1]+'. Verify the official app, asset and contract.'+(p.flag||p.siblings?' Resolve parent or wrapper first.':''),0,restricted?30:p.flag||p.siblings?18:10);
+ add(p.name+' on '+chain+' · '+route[1]+'. Verify the official app, asset and contract.'+(p.related?' Check possible token link to '+p.related+'.':p.flag||p.siblings?' Resolve parent or wrapper first.':''),0,restricted?30:p.flag||p.siblings?18:10);
  add('Day 1 · Reserve up to $'+stake+' on '+chain+' in a separate wallet. Budget native fees before signing.',1,6);
  add('Pilot · '+route[2]+'. Limit the pilot to $'+Math.min(stake*.05,100)+'.',lp?3:2,lp?18:12);
  add((locked||restricted?'After release window · Verify redemption.':'Day 2 · Prove a partial exit.')+' Scale only if eligible and within budget. Allow 10 bp round trip.',2,locked||restricted?20:12,friction);
- add('Weekly × '+weeks+' · '+route[3]+'. Log the receipt. Stop on impaired exits, depeg or a 10% weekly TVL loss.',0,weeks*(lp?9:locked?7:5));
+ add('Weekly × '+weeks+' · '+route[3]+'. Log the receipt. Stop on impaired exits, depeg or a 10% weekly TVL loss (~$'+roundN(threshold/1e6,2)+'M here).',0,weeks*(lp?9:locked?7:5));
  add('Through day '+days+' · Charge 4.5% annual opportunity cost. Recheck dilution and official terms halfway.',0,5,carry);
  add('Day '+days+' · '+route[4]+'. Check settlement and revoke any remaining permissions.',lp?3:2,locked?18:10);
  add('Only if announced · Verify eligibility and contract through the official app. Skip unsolicited claims. Keep the receipt.',1,8);
@@ -228,9 +247,12 @@ function plan(p,stake=2500,pool=5,active=40,days=56){
  const share=Math.min(.01,stake/(p.tvl_usd*active/100)),gross=roundN(p.implied_value_usd*pool/100*share,2);
  const net=roundN(gross-cost,2),hour=roundN(net*60/min,2),be=100*cost/(share*p.implied_value_usd);
  const stop=p.flag||p.siblings||!p.chains.length||restricted||locked?'Verify':/insurance|payment|^chain$|prediction|card|deriv|basis/i.test(p.category)?'Verify':null;
- const verdict=stress?'Pause':stop||(hour>=15?'Priority':net>0?'Marginal':'Skip');
+ const verdict=stress?'Pause':(stop||p.change_7d==null||p.age==null)?'Verify':hour>=15?'Priority':net>0?'Marginal':'Skip';
+ const margin=p.implied_value_usd*pool/(p.tvl_usd*active)-.001-.045*days/365;
+ const first=margin>0?Math.ceil(steps.reduce((n,t)=>n+t.tx,0)*unit/margin):Infinity;
+ const breakStake=first<=p.tvl_usd*active*.0001?first:null;
  const tx=steps.reduce((n,t)=>n+t.tx,0);
- return {chain,unit,tx,assumed:CHAIN_GAS[chain]==null,stake,pool,active,days,gas:roundN(tx*unit,2),friction,carry,cost,min,gross,net,hour,be,verdict,steps};
+ return {chain,unit,tx,breakStake,assumed:CHAIN_GAS[chain]==null,stake,pool,active,days,gas:roundN(tx*unit,2),friction,carry,cost,min,gross,net,hour,be,verdict,steps};
 }
 const api={refit,bootstrap,buildBoard,plan,order};
 if(typeof module!=='undefined')module.exports=api;

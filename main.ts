@@ -94,7 +94,7 @@ if (!skipDossier) {
 }
 
 const bytes = skipDossier ? 0 : statSync(join(outDir, 'dossier.json')).size;
-console.log('Token Launch Radar V7', { ranked: board.length, watchlist: snapshot.watchlist.length,
+console.log('Token Launch Radar V8', { ranked: board.length, watchlist: snapshot.watchlist.length,
   snapshot: snapshot.protocols.length, dashboard: dashFiles.length, screenshots: shotFiles.length, dossierBytes: bytes });
 
 // Validate the actual serialized output. A stale dashboard or truncated dossier
@@ -104,6 +104,10 @@ if (emitted.length > 8 * 1024 * 1024) throw new Error('Board exceeds 8 MiB');
 const rowsOnDisk = JSON.parse(emitted.toString('utf8')).rows;
 if (JSON.stringify(rowsOnDisk) !== JSON.stringify(radar.board)) {
   throw new Error('Dashboard data diverged from the serialized board');
+}
+const sourceLedger = new Set(snapshot.protocols.map((p: {slug:string}) => p.slug));
+if (sourceLedger.size !== snapshot.protocols.length || rowsOnDisk.some((p: {slug:string}) => !sourceLedger.has(p.slug))) {
+  throw new Error('Invalid output membership');
 }
 const dashboardBytes = dashFiles.reduce((sum, file) => sum + statSync(join(outDir, 'dashboard', file)).size, 0);
 if (dashboardBytes > TEXT_MAX_BYTES - 1024) throw new Error('Insufficient dossier space for source headers');

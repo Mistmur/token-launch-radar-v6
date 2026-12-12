@@ -1,7 +1,7 @@
 // Build the entry from exactly the same engine the offline dashboard loads.
 import { createRequire } from 'node:module';
 const engine = createRequire(import.meta.url)('../dashboard/model.js');
-const DRAWS = 128;
+const DRAWS = 200;
 
 type Protocol = {
   slug: string;
@@ -28,6 +28,8 @@ type Plan = {
   min: number;
   tx: number;
   gross: number;
+  breakStake: number | null;
+  unit: number;
   gas: number;
   friction: number;
   carry: number;
@@ -45,6 +47,10 @@ type Candidate = Protocol & {
   implied_value_usd: number;
   cap: number;
   rate: number;
+  halfSize: number;
+  flat: number | null;
+  younger: number | null;
+  age: number | null;
   lane: string;
   range: number[];
   band: number[];
@@ -139,6 +145,15 @@ function planIssue(row: Candidate) {
   if (cost !== cents(plan.gas) + cents(plan.carry) + cents(plan.friction)) return 'cost components differ';
   if (cents(plan.gross) - cost !== cents(plan.net)) return 'net mismatch';
   if (cents(plan.net * 60 / minutes) !== cents(plan.hour)) return 'hourly mismatch';
+  if (plan.stake !== 2500 || plan.pool !== 5 || plan.active !== 40 || plan.days !== 56) return 'unexpected scenario';
+  const activeValue = row.tvl_usd * plan.active / 100;
+  const poolValue = row.implied_value_usd * plan.pool / 100;
+  const share = Math.min(0.01, plan.stake / activeValue);
+  if (cents(share * poolValue) !== cents(plan.gross)) return 'allocation mismatch';
+  if (cents(plan.tx * plan.unit) !== cents(plan.gas)) return 'gas mismatch';
+  const spread = poolValue / activeValue - 0.001 - 0.045 * plan.days / 365;
+  const stake = spread > 0 ? Math.ceil(plan.gas / spread) : Infinity;
+  if (plan.breakStake !== (stake <= 0.01 * activeValue ? stake : null)) return 'invalid break-even stake';
   if (row.chains.length && !row.chains.includes(plan.chain)) return 'network not in snapshot';
   return null;
 }
@@ -155,6 +170,12 @@ export function verifyBoard(board: Candidate[], snapshot: Snapshot): string | nu
     if (original.symbol !== null || original.gecko_id !== null || original.mcap_usd !== null) {
       return 'ranked token record ' + row.slug;
     }
+    if (row.category !== original.category || row.change_7d !== original.change_7d ||
+        row.listed_at !== original.listed_at || JSON.stringify(row.chains) !== JSON.stringify(original.chains)) {
+      return 'source attributes differ ' + row.slug;
+    }
+    if ((row.flat == null) !== (original.change_7d == null) || (row.younger == null) !== (row.age == null) ||
+        !Number.isSafeInteger(row.halfSize) || row.halfSize < 1) return 'invalid sensitivity ' + row.slug;
     seen.add(row.slug);
     const value = row.implied_value_usd;
     if (!Number.isSafeInteger(value) || value < 1 || value > 1e14) return 'invalid dollars ' + row.slug;
