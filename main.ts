@@ -94,7 +94,7 @@ if (!skipDossier) {
 }
 
 const bytes = skipDossier ? 0 : statSync(join(outDir, 'dossier.json')).size;
-console.log('Token Launch Radar V9', { ranked: board.length, watchlist: snapshot.watchlist.length,
+console.log('Token Launch Radar V10', { ranked: board.length, watchlist: snapshot.watchlist.length,
   snapshot: snapshot.protocols.length, dashboard: dashFiles.length, screenshots: shotFiles.length, dossierBytes: bytes });
 
 // Validate the actual serialized output. A stale dashboard or truncated dossier

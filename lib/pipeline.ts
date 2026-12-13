@@ -52,10 +52,11 @@ type Candidate = Protocol & {
   younger: number | null;
   age: number | null;
   lane: string;
+  related: string | null;
   range: number[];
   band: number[];
   top10: number;
-  farm: Plan;
+  farm: Plan & { verdict: string };
   farm_steps: string[];
 };
 
@@ -84,7 +85,8 @@ function verifyMembership(snapshot: Snapshot, model: ReturnType<typeof engine.re
     const token = source.symbol !== null || source.gecko_id !== null || source.mcap_usd !== null;
     if (token !== (item.lane === 'Recorded')) throw new Error('Token lane mismatch ' + item.slug);
     if (watch.has(item.slug) !== (item.lane === 'Watchlist')) throw new Error('Watchlist lane mismatch ' + item.slug);
-    if (item.lane === 'Excluded' && !item.reason) throw new Error('Missing exclusion reason ' + item.slug);
+    if (item.lane === 'Early' && item.related) throw new Error('Live-token family leaked into Early ' + item.slug);
+    if ((item.lane === 'Excluded' || item.lane === 'Review') && !item.reason) throw new Error('Missing lane reason ' + item.slug);
   }
   if (visited.size !== protocols.size) throw new Error('Unassigned protocols');
 }
@@ -179,7 +181,8 @@ export function verifyBoard(board: Candidate[], snapshot: Snapshot): string | nu
     if ((row.flat == null) !== (original.change_7d == null) || (row.younger == null) !== (row.age == null) ||
         !Number.isSafeInteger(row.halfSize) || row.halfSize < 1) return 'invalid sensitivity ' + row.slug;
     if (row.lane !== (watch.has(row.slug) ? 'Watchlist' : 'Early') ||
-        (!watch.has(row.slug) && original.tvl_usd >= snapshot.floor_usd)) return 'unverified candidate ' + row.slug;
+        (!watch.has(row.slug) && (original.tvl_usd >= snapshot.floor_usd || row.related))) return 'unverified candidate ' + row.slug;
+    if (row.related && row.farm.verdict !== 'Verify' && row.farm.verdict !== 'Pause') return 'unflagged parent link ' + row.slug;
     if (row.flat != null && ((row.implied_value_usd - row.flat) * (row.change_7d ?? 0) < 0)) return 'inverted flow ' + row.slug;
     seen.add(row.slug);
     const value = row.implied_value_usd;

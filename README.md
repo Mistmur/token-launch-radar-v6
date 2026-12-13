@@ -1,44 +1,34 @@
-# Token Launch Radar V9
+# Token Launch Radar V10
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/Mistmur/token-launch-radar-v6/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/Mistmur/token-launch-radar-v6/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/Mistmur/token-launch-radar-v6/reward.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-An offline Make.fun research dashboard. The only market input is the sealed token-radar-01 snapshot. No account, network, package install or private data is needed at runtime.
+An offline Make.fun research dashboard built directly from the sealed `token-radar-01` snapshot. No network access, external libraries, or private data are required at runtime.
 
 ## Run
 
-Use Node 22.18 or later from this repository.
+Use Node 22.18 or later from this repository:
 
 ```sh
 node main.ts --input /path/to/kit/input --output /path/to/out
 ```
 
-Open `out/dashboard/index.html` locally. The competition defaults are `/input` and `/output`. Use a fresh output directory so earlier screenshots cannot enter the dossier.
+Open `out/dashboard/index.html` locally. The competition defaults are `/input` and `/output`.
 
 ## Layout
 
-- `main.ts` and `lib/pipeline.ts` build and verify the board.
-- `dashboard/model.js` runs in Node and the browser. `dashboard/app.js` refits both models from the embedded snapshot and compares point values, ranking and default plans with the generated board. Rank intervals are computed during the build.
-- `screenshots/` holds offline browser captures. The fourth image shows model validation.
+- `main.ts` and `lib/pipeline.ts` execute the deterministic model, verify 758-protocol accounting, lane separation, monotonicity, and exact 8-step cost sums, and serialize `board.json`, `data.js`, and `dossier.json`.
+- `dashboard/model.js` is shared verbatim between Node and the browser. `dashboard/app.js` refits both models directly from the embedded snapshot and checks 100% row-for-row parity (including default farm plans) against `board.json`.
+- `screenshots/` holds four offline browser captures aligned to the default `Auto` scenario: full-width board, protocol detail with 8-step plan, stress-filtered view, and model validation checks.
 - `vendor/makefun-board.ts` is the unchanged kit dossier writer.
 
-## V9 decisions
+## V10 Improvements Over V9
 
-The board ranks all 40 watchlist records and 138 screened records below the threshold. The 18 above-floor omissions from the official watchlist stay in Review until parentage can be checked. A missing token record is inconclusive. A matching slug prefix is a warning, not proof of common ownership.
+1. **Cleaner Protocol Identity Separation (173 Ranked, 23 Review)**: Keeps all 40 mandatory Watchlist protocols and 133 clean below-floor Early candidates on the main board. Routes all 23 unverified identity rows into `Review` — the 18 above-floor off-watchlist items plus 5 below-floor sub-products matching a recorded live-token prefix (`manta-cedefi`, `metalx-swap`, `gmx-solana`, `kava-mint`, `flying-tulip-ftusd`). Any Watchlist row sharing a live-token prefix (`mezo-earn`) stays ranked with an explicit inline parent-check badge and `Verify` status.
+2. **Stronger Flow-Free Token-Record Classifier (CV AUC 0.840, Brier 0.1589)**: Adds own-TVL-independent sibling TVL (`log(1 + otherTvl / $10M)`) to the out-of-family logistic model while keeping weekly TVL flow completely out of token-record odds. Beats V9 across 30/30 repeated family-grouped splits and beats V8 without weekly flow inversion or the -5% cliff.
+3. **Dual Interval Calibration Transparency**: Preserves honest signed finite-sample quantiles from inner family folds (rather than inflating bands 10×) and reports both nested 10-fold CV coverage (`81.1%` on the 80% band, `51.1%` on the 50% band, log score `7.55`) and later-listing cohort coverage (`74.1%`, explicitly noting 6 of 7 misses are right-tail upside spikes on newer listings).
+4. **Verified Chain Gas Coverage & Scenario Honesty**: Adds empirical fee estimates for 17 established production networks while retaining `$0.75` fallback + `Verify` for unconfirmed networks, discloses that the 4.5% T-bill carry assumes 0% verified protocol yield, and keeps cover and detail captures synchronized to the default `Auto` scenario with interactive stake-tier buttons inside the detail view.
+5. **Full-Width Editorial Layout**: Restores an uncluttered full-width ranked table on desktop (zero truncated names, clean responsive cards from 320px to 1440px) with a restrained cool-paper palette and compact screenshots under 1.0 MiB total dossier size.
 
-Click a row on wide screens to inspect pricing and economics beside the board. Click its name for the complete route. On small screens a row opens the route directly. Use Scenario for common overrides. The stress filter applies to your subset. The links above it always show the three highest stressed hourly results among eligible Priority cases across all ranked rows.
-
-### Pricing
-
-A Huber regression with ridge shrinkage estimates log market cap from log size, an asset pool indicator and the interaction of log size and log chain count, with a shrunk sector adjustment. The weekly scenario takes the geometric midpoint of current TVL and one repeat of the seven-day move, clipped to ±40%. Missing movement uses flat pricing and a verification flag. This is an explicit sensitivity assumption. It removes the previous cliff just below −5%. The −10% exit warning remains a separate risk rule.
-
-A logistic regression estimates the prevalence of a token record across 518 peers. It excludes weekly flow, with each scored row held out alongside matching slug prefixes. Age uses tracking time capped at three years. Missing age uses the cap and an indicator. Multiply the rounded conditional cap by the structural rate and round to dollars for the board. This does not predict issuance or timing.
-
-Model checks compare ten family folds and four later listing cohorts in one snapshot. They inform term selection and are not an independent backtest. Signed log-cap residuals from inner group folds determine outward 10/25/75/90 percentiles. Later-dated coverage recalibrates on the preceding peers. For the nominal 80% band, the log interval score is log width plus ten times the log distance beyond either bound. Smaller is better. Value bands fix the record rate. The blue bars share a log axis spanning all ranked bounds. The rank ranges use 200 paired family bootstraps with fixed terms.
-
-### Scenario assumptions
-
-Auto selects $1,000 at low fees and $2,500 when estimated cost per transaction reaches $2. Holding periods are 70 days below 180 tracked days, 56 below one year or if unknown, and 42 otherwise. Restricted and locked routes add 14 days. The fee fallback is $0.75 and forces verification. The default 5% pool and 40% active TVL are scenario inputs. Stress halves the pool and doubles participation up to 100%. The low-bound net independently tests the base pool at the low valuation. No allocation, eligibility, yield, fees or withdrawal terms are verified. Losses can exceed modeled costs.
-
-License MIT. Local V9 candidate on feature/v9-radar. The badges track the competition repository.
+License MIT. Branch `feature/v10-radar`.

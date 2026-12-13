@@ -1,11 +1,11 @@
-// V9. Identical offline engine for the browser and the Node entrypoint.
+// V10. Identical offline engine for the browser and the Node entrypoint.
 (function(root){
 'use strict';
 const DAY_MS=86400000,HUBER_DELTA=1.1;
   const EXCL_CATS={'Cross Chain Bridge':'Cross-chain bridge',Bridge:'Bridge product','Canonical Bridge':'Canonical bridge','Liquid Staking':'Liquid staking derivative','Liquid Restaking':'Liquid restaking derivative','Restaked BTC':'Restaked BTC wrapper',CEX:'Centralized exchange'};
   const VERSIONED_RE=/\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/,WRAPPED_RE=/\b(wrapped|staked|staking)\b/i;
   const EXCH_RE=/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i;
-  const CHAIN_GAS={Solana:.04,Base:.08,Arbitrum:.14,Optimism:.1,Polygon:.05,BSC:.15,Binance:.15,Avalanche:.18,Sui:.03,Aptos:.03,Sonic:.04,Mantle:.06,Ink:.07,Unichain:.07,Monad:.05,Berachain:.08,'Hyperliquid L1':.05,Stellar:.02,Tron:.35,Flare:.05,Plasma:.06,Katana:.08,Corn:.08,Arc:.08,'Robinhood Chain':.08,Bittensor:.12,Sei:.04,Scroll:.12,Linea:.12,'zkSync Era':.12,Blast:.09,Gnosis:.03,Near:.03,Starknet:.1,TON:.06,Bitcoin:2.5,Ethereum:5.5};
+  const CHAIN_GAS={Solana:.04,Base:.08,Arbitrum:.14,Optimism:.1,Polygon:.05,BSC:.15,Binance:.15,Avalanche:.18,Sui:.03,Aptos:.03,Sonic:.04,Mantle:.06,Ink:.07,Unichain:.07,Monad:.05,Berachain:.08,'Hyperliquid L1':.05,Stellar:.02,Tron:.35,Flare:.05,Plasma:.06,Katana:.08,Corn:.08,Arc:.08,'Robinhood Chain':.08,Bittensor:.12,Sei:.04,Scroll:.12,Linea:.12,'zkSync Era':.12,Blast:.09,Gnosis:.03,Near:.03,Starknet:.1,TON:.06,Algorand:.01,Ripple:.01,Ronin:.01,Proton:.01,Noble:.02,Klaytn:.02,Kava:.02,XION:.02,CORE:.03,Provenance:.05,'Babylon Genesis':.05,'Reya Network':.05,Manta:.06,Stacks:.08,BSquared:.08,Mezo:.08,RSK:.15,Bitcoin:2.5,Ethereum:5.5};
 
   const bySlug=(a,b)=>(a.slug<b.slug?-1:a.slug>b.slug?1:0),clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x)),roundN=(x,d)=>{const f=10**d;return Math.round(x*f)/f},f2=x=>x.toFixed(2),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),sigmoid=z=>(z>=0?1/(1+Math.exp(-z)):Math.exp(z)/(1+Math.exp(z))),hasToken=p=>p.gecko_id!==null||p.symbol!==null||p.mcap_usd!==null;
   const median=arr=>{if(!arr.length)return 0;const s=arr.slice().sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])*.5};
@@ -31,20 +31,28 @@ const log=Math.log, exp=Math.exp, avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 const family=p=>p.slug.split('-')[0], sector=p=>p.category||'Other';
 function classifyUniverse(s){
  const watch=new Set(s.watchlist), live=[], excluded=[], review=[], candidates=[];
- const counts=new Map();for(const p of s.protocols)counts.set(family(p),1+(counts.get(family(p))||0));
- const rows=s.protocols.slice().sort(bySlug).map(p=>{
-  const age=ageDays(s.as_of,p.listed_at), w=watch.has(p.slug);
+ const counts=new Map(), famTvl=new Map(), tokens=new Map();
+ const sorted=s.protocols.slice().sort(bySlug);
+ for(const p of sorted){
+  const f=family(p);
+  counts.set(f,1+(counts.get(f)||0));
+  famTvl.set(f,(famTvl.get(f)||0)+p.tvl_usd);
+  if(hasToken(p)&&!tokens.has(f))tokens.set(f,p.name);
+ }
+ const rows=sorted.map(p=>{
+  const f=family(p), age=ageDays(s.as_of,p.listed_at), w=watch.has(p.slug);
   const reason=EXCL_CATS[p.category] || (VERSIONED_RE.test(p.name)?'Versioned pool':
    WRAPPED_RE.test(p.name)?'Wrapped or staking':EXCH_RE.test(p.name)?'Exchange brand':
    p.category==='Stablecoin Wrapper'?'Stablecoin wrapper':'');
-  const lane=hasToken(p)?'Recorded':w?'Watchlist':reason?'Excluded':p.tvl_usd<s.floor_usd?'Early':'Review';
-  const r={...p,siblings:counts.get(family(p))-1,lane,age,reason:lane==='Review'?'Above floor, off list · check parent':lane==='Excluded'?reason:'',flag:lane==='Review'?'Above floor, off list':w&&reason?reason:''};
+  const related=!hasToken(p)?(tokens.get(f)||null):null;
+  const lane=hasToken(p)?'Recorded':w?'Watchlist':reason?'Excluded':(p.tvl_usd>=s.floor_usd||related)?'Review':'Early';
+  const revReason=p.tvl_usd>=s.floor_usd?'Above floor, off list · check parent':'Matches live-token family ('+related+') · check parent';
+  const r={...p,siblings:counts.get(f)-1,otherTvl:Math.max(0,famTvl.get(f)-p.tvl_usd),related,lane,
+   age,reason:lane==='Review'?revReason:lane==='Excluded'?reason:'',
+   flag:lane==='Review'?(p.tvl_usd>=s.floor_usd?'Above floor, off list':'Live-token family match'):w&&related?'Live-token sibling ('+related+')':w&&reason?reason:''};
   (lane==='Recorded'?live:lane==='Excluded'?excluded:lane==='Review'?review:candidates).push(r);
   return r;
  });
- const tokens=new Map();
- for(const p of live)if(!tokens.has(family(p)))tokens.set(family(p),p.name);
- for(const p of [...candidates,...review])p.related=tokens.get(family(p))||null;
  const eligible=rows.filter(p=>!EXCL_CATS[p.category]);
  const caps=eligible.filter(p=>p.mcap_usd>0);
  return {rows,candidates,live,excluded,review,caps,eligible};
@@ -84,7 +92,7 @@ function fitRate(tr,terms){
    if(t==='Age')x.push(Math.min(a,2),Math.max(0,a-2),+(p.age==null));
    if(t==='Size')x.push(v,v*(a-1.5));
    if(t==='Sector')x.push(log(q/(1-q)));
-   if(t==='Family')x.push(+(p.siblings>0),log(1+p.siblings));
+   if(t==='Family')x.push(+(p.siblings>0),log(1+p.siblings),log(1+p.otherTvl/1e7));
    if(t==='Shape')x.push(Math.max(0, -v-1),Math.max(0,v-1));
    if(t==='Network')x.push(+p.chains.includes('Ethereum'),+p.chains.includes('Solana'));
    if(t==='Breadth')x.push(log(1+p.chains.length));
@@ -165,12 +173,23 @@ function refit(s){
  const [first,cv]=moved('cv'),[last,later]=moved('later');
  v.tests.push({name:'7d midpoint',first,cv,last,later,status:'Scenario'});
  const hits=[[],[]],width=[],loss=[];
+ let missHigh=0,missLow=0;
  for(const [train,test] of v.sp.later){
   const band=calibrate(train,v.terms);
   for(const p of test){
    const [low,q1,q3,high]=band(p),y=log(p.mcap_usd);
    width.push(exp(high-low));loss.push(high-low+10*Math.max(0,low-y,y-high));
-   hits[0].push(+(y>=q1&&y<=q3));hits[1].push(+(y>=low&&y<=high))
+   hits[0].push(+(y>=q1&&y<=q3));hits[1].push(+(y>=low&&y<=high));
+   if(y>high)missHigh++;else if(y<low)missLow++;
+  }
+ }
+ const cvHits=[[],[]],cvW=[],cvL=[];
+ for(const [train,test] of v.sp.cv){
+  const band=calibrate(train,v.terms);
+  for(const p of test){
+   const [low,q1,q3,high]=band(p),y=log(p.mcap_usd);
+   cvW.push(exp(high-low));cvL.push(high-low+10*Math.max(0,low-y,y-high));
+   cvHits[0].push(+(y>=q1&&y<=q3));cvHits[1].push(+(y>=low&&y<=high));
   }
  }
  const ranked=u.candidates.map(p=>{
@@ -183,7 +202,7 @@ function refit(s){
    band:interval(p).map(x=>Math.round(exp(x)*rate)),sectorFactor:roundN(exp(fit.adjust(p)),10),
    halfSize:score({...p,tvl_usd:p.tvl_usd/2}),flat:p.change_7d==null?null:score(neutral),younger:p.age==null?null:score({...p,age:Math.max(0,p.age-365)})};
  }).sort(order).map((p,i)=>({...p,rank:i+1}));
- return {...u,v,r,fit,ranked,cover:hits.map(avg),width:median(width),intervalLoss:avg(loss),first,last}
+ return {...u,v,r,fit,ranked,cover:hits.map(avg),width:median(width),intervalLoss:avg(loss),missHigh,missLow,cvCover:cvHits.map(avg),cvWidth:median(cvW),cvLoss:avg(cvL),first,last}
 }
 // Fixed feature specification, shared resampling weights for cap and incidence.
 // Every repeat preserves the same group holdouts as the point estimates.
@@ -248,13 +267,13 @@ function plan(p,stake=0,pool=5,active=40,days=0){
  add('Pilot · '+route[2]+'. Limit the pilot to $'+Math.min(stake*.05,100)+'.',lp?3:2,lp?18:12);
  add((locked||restricted?'After release window · Verify redemption.':'Day 2 · Prove a partial exit.')+' Scale only if eligible and within budget. Allow 10 bp round trip.',2,locked||restricted?20:12,friction);
  add('Weekly × '+weeks+' · '+route[3]+'. Log the receipt. Stop on impaired exits, depeg or a 10% weekly TVL loss (~$'+roundN(threshold/1e6,2)+'M here).',0,weeks*(lp?9:locked?7:5));
- add('Through day '+days+' · Charge 4.5% annual opportunity cost. Recheck dilution and official terms halfway.',0,5,carry);
+ add('Through day '+days+' · Charge 4.5% T-bill carry (assuming 0% verified protocol yield). Recheck dilution and official terms halfway.',0,5,carry);
  add('Day '+days+' · '+route[4]+'. Check settlement and revoke any remaining permissions.',lp?3:2,locked?18:10);
  add('Only if announced · Verify eligibility and contract through the official app. Skip unsolicited claims. Keep the receipt.',1,8);
  const cost=roundN(steps.reduce((a,x)=>a+x.cost,0),2),min=steps.reduce((a,x)=>a+x.min,0);
  const share=Math.min(.01,stake/(p.tvl_usd*active/100)),gross=roundN(p.implied_value_usd*pool/100*share,2);
  const net=roundN(gross-cost,2),hour=roundN(net*60/min,2),be=100*cost/(share*p.implied_value_usd);
- const stop=p.flag||p.siblings||!p.chains.length||CHAIN_GAS[chain]==null||restricted||locked?'Verify':/insurance|payment|^chain$|prediction|card|deriv|basis/i.test(p.category)?'Verify':null;
+ const stop=p.flag||p.related||p.siblings||!p.chains.length||CHAIN_GAS[chain]==null||restricted||locked?'Verify':/insurance|payment|^chain$|prediction|card|deriv|basis/i.test(p.category)?'Verify':null;
  const verdict=stress?'Pause':(stop||p.change_7d==null||p.age==null)?'Verify':hour>=15?'Priority':net>0?'Marginal':'Skip';
  const margin=p.implied_value_usd*pool/(p.tvl_usd*active)-.001-.045*days/365;
  const first=margin>0?Math.ceil(steps.reduce((n,t)=>n+t.tx,0)*unit/margin):Infinity;
