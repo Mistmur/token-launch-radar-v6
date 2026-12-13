@@ -46,6 +46,7 @@ type Candidate = Protocol & {
   rank: number;
   implied_value_usd: number;
   cap: number;
+  recordRate: number;
   rate: number;
   halfSize: number;
   flat: number | null;
@@ -179,7 +180,8 @@ export function verifyBoard(board: Candidate[], snapshot: Snapshot): string | nu
       return 'source attributes differ ' + row.slug;
     }
     if ((row.flat == null) !== (original.change_7d == null) || (row.younger == null) !== (row.age == null) ||
-        !Number.isSafeInteger(row.halfSize) || row.halfSize < 1) return 'invalid sensitivity ' + row.slug;
+        !Number.isSafeInteger(row.halfSize) || row.halfSize < 1 || row.halfSize > row.implied_value_usd) return 'invalid sensitivity ' + row.slug;
+    if (row.younger != null && row.younger < row.implied_value_usd) return 'inverted age hazard ' + row.slug;
     if (row.lane !== (watch.has(row.slug) ? 'Watchlist' : 'Early') ||
         (!watch.has(row.slug) && (original.tvl_usd >= snapshot.floor_usd || row.related))) return 'unverified candidate ' + row.slug;
     if (row.related && row.farm.verdict !== 'Verify' && row.farm.verdict !== 'Pause') return 'unflagged parent link ' + row.slug;
@@ -188,7 +190,7 @@ export function verifyBoard(board: Candidate[], snapshot: Snapshot): string | nu
     const value = row.implied_value_usd;
     if (!Number.isSafeInteger(value) || value < 1 || value > 1e14) return 'invalid dollars ' + row.slug;
     if (row.rank !== i + 1 || value > previous) return 'incorrect rank ' + row.slug;
-    if (!(row.rate > 0 && row.rate <= 1)) return 'invalid peer rate ' + row.slug;
+    if (!(row.rate > 0 && row.rate <= 1) || !(row.recordRate > 0 && row.recordRate <= 1)) return 'invalid peer rate ' + row.slug;
     if (Math.max(1, Math.round(row.rate * row.cap)) !== value) return 'pricing mismatch ' + row.slug;
     if (row.range.length !== 2 || row.range[0] < 1 || row.range[1] > board.length ||
         row.range[1] < row.range[0]) return 'invalid rank band ' + row.slug;
