@@ -1,4 +1,4 @@
-// V8. Identical offline engine for the browser and the Node entrypoint.
+// V9. Identical offline engine for the browser and the Node entrypoint.
 (function(root){
 'use strict';
 const DAY_MS=86400000,HUBER_DELTA=1.1;
@@ -30,7 +30,7 @@ const DAY_MS=86400000,HUBER_DELTA=1.1;
 const log=Math.log, exp=Math.exp, avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 const family=p=>p.slug.split('-')[0], sector=p=>p.category||'Other';
 function classifyUniverse(s){
- const watch=new Set(s.watchlist), live=[], excluded=[], candidates=[];
+ const watch=new Set(s.watchlist), live=[], excluded=[], review=[], candidates=[];
  const counts=new Map();for(const p of s.protocols)counts.set(family(p),1+(counts.get(family(p))||0));
  const rows=s.protocols.slice().sort(bySlug).map(p=>{
   const age=ageDays(s.as_of,p.listed_at), w=watch.has(p.slug);
@@ -38,16 +38,16 @@ function classifyUniverse(s){
    WRAPPED_RE.test(p.name)?'Wrapped or staking':EXCH_RE.test(p.name)?'Exchange brand':
    p.category==='Stablecoin Wrapper'?'Stablecoin wrapper':'');
   const lane=hasToken(p)?'Recorded':w?'Watchlist':reason?'Excluded':p.tvl_usd<s.floor_usd?'Early':'Review';
-  const r={...p,siblings:counts.get(family(p))-1,lane,age,reason:lane==='Excluded'?reason:'',flag:lane==='Review'?'Above floor, off list':w&&reason?reason:''};
-  (lane==='Recorded'?live:lane==='Excluded'?excluded:candidates).push(r);
+  const r={...p,siblings:counts.get(family(p))-1,lane,age,reason:lane==='Review'?'Above floor, off list · check parent':lane==='Excluded'?reason:'',flag:lane==='Review'?'Above floor, off list':w&&reason?reason:''};
+  (lane==='Recorded'?live:lane==='Excluded'?excluded:lane==='Review'?review:candidates).push(r);
   return r;
  });
  const tokens=new Map();
  for(const p of live)if(!tokens.has(family(p)))tokens.set(family(p),p.name);
- for(const p of candidates)p.related=tokens.get(family(p))||null;
+ for(const p of [...candidates,...review])p.related=tokens.get(family(p))||null;
  const eligible=rows.filter(p=>!EXCL_CATS[p.category]);
  const caps=eligible.filter(p=>p.mcap_usd>0);
- return {rows,candidates,live,excluded,caps,eligible};
+ return {rows,candidates,live,excluded,review,caps,eligible};
 }
 const size=p=>log(p.tvl_usd/1e8), flow=p=>clamp(p.change_7d??0,-40,40)/20;
 const age=p=>Math.min((p.age??1095)/365,3);
@@ -83,11 +83,9 @@ function fitRate(tr,terms){
   for(const t of terms){
    if(t==='Age')x.push(Math.min(a,2),Math.max(0,a-2),+(p.age==null));
    if(t==='Size')x.push(v,v*(a-1.5));
-   if(t==='Flow')x.push(flow(p),+(p.change_7d!=null&&p.change_7d<-5));
    if(t==='Sector')x.push(log(q/(1-q)));
    if(t==='Family')x.push(+(p.siblings>0),log(1+p.siblings));
    if(t==='Shape')x.push(Math.max(0, -v-1),Math.max(0,v-1));
-   if(t==='Volatility')x.push(Math.abs(flow(p)),+(p.change_7d==null));
    if(t==='Network')x.push(+p.chains.includes('Ethereum'),+p.chains.includes('Solana'));
    if(t==='Breadth')x.push(log(1+p.chains.length));
    if(t==='Asset pool')x.push(asset(p));
@@ -130,29 +128,29 @@ function evaluate(ps,kind){
  }
  test(price?'Kit formula':'Train share',null);
  let active=test(price?'Log TVL':'Age',price?[]:['Age']);
- for(const name of price?['Sector','Asset pool','Size × chains','Flow','Age','Noise']:['Size','Flow','Family','Sector','Shape','Asset pool','Product','Volatility','Network','Breadth','Noise']){
+ for(const name of price?['Sector','Asset pool','Size × chains','Flow','Age','Noise']:['Size','Family','Sector','Shape','Asset pool','Product','Network','Breadth','Noise']){
   const next=test(name,[...active.terms,name],active);
   if(next.pass&&name!=='Noise')active=next;
  }
  return {...active,tests,sp}
 }
 
-// Fold-specific upper and lower log-cap predictions, using held-out absolute residuals.
+// Growth is a transparent scenario, separate from the structural token-record model.
+// Use the geometric midpoint of today's TVL and one repeat of this week's move.
+const trend=p=>Math.sqrt(1+flow(p)/5);
+const midpoint=p=>({...p,tvl_usd:p.tvl_usd*trend(p)});
+const priceAt=(model,p)=>model.predict(midpoint(p));
 function calibrate(train,terms){
- const folds=splits(train).cv.map(([a,b])=>{
+ const errors=[];
+ for(const [a,b] of splits(train).cv){
   const fit=fitPrice(a,terms);
-  return {fit,errors:b.map(p=>log(p.mcap_usd)-fit.predict(p))}
- });
- return p=>{
-  const lower=[],upper=[];
-  for(const {fit,errors} of folds){
-   const center=fit.predict(p);
-   for(const e of errors){lower.push(center-Math.abs(e));upper.push(center+Math.abs(e))}
-  }
-  lower.sort((a,b)=>a-b);upper.sort((a,b)=>a-b);
-  const n=lower.length;
-  return [.1,.25,.75,.9].map(q=>q<.5?lower[Math.max(0,Math.floor(q*(n+1))-1)]:upper[Math.min(n-1,Math.ceil(q*(n+1))-1)]);
+  for(const p of b)errors.push(log(p.mcap_usd)-priceAt(fit,p));
  }
+ errors.sort((a,b)=>a-b);
+ const n=errors.length;
+ const q=[.1,.25,.75,.9].map(t=>errors[clamp((t<.5?Math.floor:Math.ceil)((n+1)*t)-1,0,n-1)]);
+ const full=fitPrice(train,terms);
+ return p=>q.map(v=>priceAt(full,p)+v)
 }
 // Cross-fit the token signal. Each row uses a fit that has never seen its prefix group.
 const order=(a,b)=>b.implied_value_usd-a.implied_value_usd||bySlug(a,b);
@@ -160,25 +158,32 @@ function refit(s){
  const u=classifyUniverse(s), v=evaluate(u.caps,'price'), r=evaluate(u.eligible,'rate');
  const fit=fitPrice(u.caps,v.terms);
  const interval=calibrate(u.caps,v.terms);
- const hits=[[],[]];
+ function moved(k){
+  const e=u.caps.filter(p=>v[k].out.has(p.slug)).map(p=>Math.abs(log(p.mcap_usd)-priceAt(v[k].out.get(p.slug).model,p)));
+  return [exp(median(e)),avg(e)]
+ }
+ const [first,cv]=moved('cv'),[last,later]=moved('later');
+ v.tests.push({name:'7d midpoint',first,cv,last,later,status:'Scenario'});
+ const hits=[[],[]],width=[],loss=[];
  for(const [train,test] of v.sp.later){
   const band=calibrate(train,v.terms);
   for(const p of test){
    const [low,q1,q3,high]=band(p),y=log(p.mcap_usd);
+   width.push(exp(high-low));loss.push(high-low+10*Math.max(0,low-y,y-high));
    hits[0].push(+(y>=q1&&y<=q3));hits[1].push(+(y>=low&&y<=high))
   }
  }
  const ranked=u.candidates.map(p=>{
   const {v:raw,model}=r.cv.out.get(p.slug),rate=roundN(raw,10);
-  const cap=Math.round(exp(fit.predict(p)));
+  const cap=Math.round(exp(priceAt(fit,p)));
   const value=Math.max(1,Math.round(cap*rate));
   const neutral={...p,change_7d:0};
-  const score=x=>Math.round(Math.round(exp(fit.predict(x)))*roundN(model.predict(x),10));
-  return {...p,cap,rate,implied_value_usd:value,
+  const score=x=>Math.round(Math.round(exp(priceAt(fit,x)))*roundN(model.predict(x),10));
+  return {...p,cap,rate,implied_value_usd:value,pricingTVL:Math.round(midpoint(p).tvl_usd),
    band:interval(p).map(x=>Math.round(exp(x)*rate)),sectorFactor:roundN(exp(fit.adjust(p)),10),
    halfSize:score({...p,tvl_usd:p.tvl_usd/2}),flat:p.change_7d==null?null:score(neutral),younger:p.age==null?null:score({...p,age:Math.max(0,p.age-365)})};
  }).sort(order).map((p,i)=>({...p,rank:i+1}));
- return {...u,v,r,fit,ranked,cover:hits.map(avg)}
+ return {...u,v,r,fit,ranked,cover:hits.map(avg),width:median(width),intervalLoss:avg(loss),first,last}
 }
 // Fixed feature specification, shared resampling weights for cap and incidence.
 // Every repeat preserves the same group holdouts as the point estimates.
@@ -196,7 +201,7 @@ function bootstrap(u,B=200){
   const curve=fitPrice(draw(u.caps),u.v.terms),a=[];
   for(const [tr,te] of main){
    const m=fitRate(draw(tr),u.r.terms);
-   for(const p of te)a.push({slug:p.slug,implied_value_usd:Math.round(Math.round(exp(curve.predict(p)))*roundN(m.predict(p),10))});
+   for(const p of te)a.push({slug:p.slug,implied_value_usd:Math.round(Math.round(exp(priceAt(curve,p)))*roundN(m.predict(p),10))});
   }
   a.sort(order).forEach((p,j)=>ranks.get(p.slug).push(j+1));
  }
@@ -225,10 +230,13 @@ const routes=[
  [/staking|restaking|btc|wrapper/i,'verify custody, lock period, redemption path and slashing terms','test a small mint or delegation only if redeemable','check backing and exit delays','request release and verify the underlying asset'],
  [/yield|farm|index|stablecoin|incentive/i,'inspect the underlying basket, lock terms and reward source','test a deposit and reconcile the receipt amount','inspect basket drift and pending rewards','redeem units and revoke unused allowances']
 ];
-function plan(p,stake=2500,pool=5,active=40,days=56){
+function plan(p,stake=0,pool=5,active=40,days=0){
  const route=routes.find(a=>a[0].test(p.category))||[null,'verify supported assets and withdrawal terms','test the smallest reversible action','check receipts and liquidity','reverse the test and reconcile the balance'];
  const gas=c=>CHAIN_GAS[c]??.75,chain=p.chains.slice().sort((a,b)=>gas(a)-gas(b))[0]||'unconfirmed network';
- const unit=gas(chain),weeks=Math.floor(days/7),friction=roundN(stake*.001,2),carry=roundN(stake*.045*days/365,2);
+ const unit=gas(chain);
+ stake=stake|| (unit>=2?2500:1000);
+ days=days|| ((p.age==null?56:p.age<180?70:p.age<365?56:42)+(/stak|btc|wrapper|insurance|rwa|cedefi|card|otc/i.test(p.category)?14:0));
+ const weeks=Math.floor(days/7),friction=roundN(stake*.001,2),carry=roundN(stake*.045*days/365,2);
  const stress=p.change_7d!=null&&p.change_7d<=-10;
  const lp=/dex|liquidity/i.test(p.category),restricted=/rwa|cedefi|card|otc/i.test(p.category);
  const locked=/stak|btc|wrapper|insurance/i.test(p.category);
@@ -246,7 +254,7 @@ function plan(p,stake=2500,pool=5,active=40,days=56){
  const cost=roundN(steps.reduce((a,x)=>a+x.cost,0),2),min=steps.reduce((a,x)=>a+x.min,0);
  const share=Math.min(.01,stake/(p.tvl_usd*active/100)),gross=roundN(p.implied_value_usd*pool/100*share,2);
  const net=roundN(gross-cost,2),hour=roundN(net*60/min,2),be=100*cost/(share*p.implied_value_usd);
- const stop=p.flag||p.siblings||!p.chains.length||restricted||locked?'Verify':/insurance|payment|^chain$|prediction|card|deriv|basis/i.test(p.category)?'Verify':null;
+ const stop=p.flag||p.siblings||!p.chains.length||CHAIN_GAS[chain]==null||restricted||locked?'Verify':/insurance|payment|^chain$|prediction|card|deriv|basis/i.test(p.category)?'Verify':null;
  const verdict=stress?'Pause':(stop||p.change_7d==null||p.age==null)?'Verify':hour>=15?'Priority':net>0?'Marginal':'Skip';
  const margin=p.implied_value_usd*pool/(p.tvl_usd*active)-.001-.045*days/365;
  const first=margin>0?Math.ceil(steps.reduce((n,t)=>n+t.tx,0)*unit/margin):Infinity;

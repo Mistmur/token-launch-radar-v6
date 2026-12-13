@@ -77,7 +77,7 @@ function indexSnapshot(snapshot: Snapshot) {
 function verifyMembership(snapshot: Snapshot, model: ReturnType<typeof engine.refit>) {
   const { protocols, watch } = indexSnapshot(snapshot);
   const visited = new Set<string>();
-  for (const item of [...model.ranked, ...model.live, ...model.excluded]) {
+  for (const item of [...model.ranked, ...model.live, ...model.review, ...model.excluded]) {
     const source = protocols.get(item.slug);
     if (!source || visited.has(item.slug)) throw new Error('Overlapping or unknown lane ' + item.slug);
     visited.add(item.slug);
@@ -145,7 +145,9 @@ function planIssue(row: Candidate) {
   if (cost !== cents(plan.gas) + cents(plan.carry) + cents(plan.friction)) return 'cost components differ';
   if (cents(plan.gross) - cost !== cents(plan.net)) return 'net mismatch';
   if (cents(plan.net * 60 / minutes) !== cents(plan.hour)) return 'hourly mismatch';
-  if (plan.stake !== 2500 || plan.pool !== 5 || plan.active !== 40 || plan.days !== 56) return 'unexpected scenario';
+  const hold = (row.age == null ? 56 : row.age < 180 ? 70 : row.age < 365 ? 56 : 42) +
+    (/stak|btc|wrapper|insurance|rwa|cedefi|card|otc/i.test(row.category || '') ? 14 : 0);
+  if (plan.stake !== (plan.unit >= 2 ? 2500 : 1000) || plan.pool !== 5 || plan.active !== 40 || plan.days !== hold) return 'unexpected scenario';
   const activeValue = row.tvl_usd * plan.active / 100;
   const poolValue = row.implied_value_usd * plan.pool / 100;
   const share = Math.min(0.01, plan.stake / activeValue);
@@ -176,6 +178,9 @@ export function verifyBoard(board: Candidate[], snapshot: Snapshot): string | nu
     }
     if ((row.flat == null) !== (original.change_7d == null) || (row.younger == null) !== (row.age == null) ||
         !Number.isSafeInteger(row.halfSize) || row.halfSize < 1) return 'invalid sensitivity ' + row.slug;
+    if (row.lane !== (watch.has(row.slug) ? 'Watchlist' : 'Early') ||
+        (!watch.has(row.slug) && original.tvl_usd >= snapshot.floor_usd)) return 'unverified candidate ' + row.slug;
+    if (row.flat != null && ((row.implied_value_usd - row.flat) * (row.change_7d ?? 0) < 0)) return 'inverted flow ' + row.slug;
     seen.add(row.slug);
     const value = row.implied_value_usd;
     if (!Number.isSafeInteger(value) || value < 1 || value > 1e14) return 'invalid dollars ' + row.slug;

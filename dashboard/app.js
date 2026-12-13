@@ -20,9 +20,9 @@ const groups=Object.fromEntries(lanes.map(l=>[l,U.rows.filter(p=>p.lane===l)]));
 const laneBar=lanes.map((l,i)=>'<i style="flex:'+groups[l].length+'" class="c'+i+'"></i>').join('');
 const badge=p=>'<span class="lane l'+lanes.indexOf(p.lane)+'">'+p.lane+'</span>';
 const tag=o=>'<span class="tag '+o.verdict+'">'+o.verdict+'</span>';
-const settings={lane:'Ranked',q:'',category:'',chain:'',verdict:'',stressOnly:false,stake:2500,pool:5,active:40,days:56,sort:'rank',dir:1};
+const settings={lane:'Ranked',q:'',category:'',chain:'',verdict:'',stressOnly:false,stake:0,pool:5,active:40,days:0,sort:'rank',dir:1};
 let S={...settings},visible=[],pins=[],rows=[];
-try{pins=JSON.parse(localStorage.getItem('radar-pins-v8')||'[]').filter(k=>ids.has(k)).slice(0,4)}catch{}
+try{pins=JSON.parse(localStorage.getItem('radar-pins-v9')||'[]').filter(k=>ids.has(k)).slice(0,4)}catch{}
 const find=k=>rows.find(p=>p.slug===k);
 const scenario=()=>[S.stake,S.pool,S.active,S.days];
 function recalc(){
@@ -32,60 +32,35 @@ function recalc(){
   const low=M.plan({...p,implied_value_usd:p.band[0]},...scenario());
   return {...p,...farm,lowNet:low.net,stressHour:stress.hour,stressNet:stress.net};
  });
- const picks=rows.filter(p=>p.verdict==='Priority'&&p.stressNet>0).sort((a,b)=>b.stressHour-a.stressHour);
- $('short').innerHTML='<h3>Stress survivors <span>'+picks.length+' of '+rows.filter(p=>p.verdict==='Priority').length+' priority · all ranks</span></h3>'+
- '<div class="pick"><span>Priority</span><span>Cost</span><span>Net / h</span><span>Stress / h</span></div>'+
- (picks.slice(0,3).map(p=>'<button class="pick" data-open="'+esc(p.slug)+'"><strong>'+esc(p.name)+' ↗</strong><span>'+usd(p.cost)+'</span><span>'+usd(p.hour)+'</span><b class="up">'+usd(p.stressHour)+'</b></button>').join('')||'<p>No priority rows cover costs under stress.</p>')+
- '<small>Half pool · '+Math.min(100,S.active*2)+'% active TVL · $'+num(S.stake)+' budget · '+S.days+' days</small>'+
- (picks.length?'<div class="tail">'+picks.filter(p=>p.lowNet<=0).length+' of '+picks.length+' fail to cover cost at the low valuation bound.</div>':'');
+ const pass=rows.filter(p=>p.verdict==='Priority'&&p.stressNet>0);
+ $('picks').innerHTML='<b>'+pass.length+' pass stress</b> '+pass.slice().sort((a,b)=>b.stressHour-a.stressHour).slice(0,3).map(p=>'<button data-open="'+esc(p.slug)+'">'+esc(p.name)+' '+usd(p.stressHour)+'/h ↗</button>').join('');
 }
 function updateStress(available){
  const btn=$('stress');
  const n=available.filter(p=>p.verdict==='Priority'&&p.stressNet>0).length;
  btn.disabled=raw();
- btn.textContent='Cost covered under stress · '+n;
+ btn.textContent='Stress pass · '+n;
  btn.setAttribute('aria-pressed',String(S.stressOnly&&!raw()));
  btn.title='Priority rows still above zero after halving the pool and doubling active TVL (max 100%)';
 }
 const choices=(k,label,a)=>'<select aria-label="'+label+'" id="'+k+'"><option value="">'+label+'</option>'+a.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select>';
-const picker=(k,label,a,suffix='')=>'<label>'+label+' <select id="'+k+'">'+a.map(v=>'<option value="'+v+'" '+(S[k]===v?'selected':'')+'>'+num(v)+suffix+'</option>').join('')+'</select></label>';
+const picker=(k,label,a,suffix='')=>'<label>'+label+' <select id="'+k+'">'+a.map(v=>'<option value="'+v+'" '+(S[k]===v?'selected':'')+'>'+(v===0&&k!=='pool'?'Auto':num(v)+suffix)+'</option>').join('')+'</select></label>';
 const unique=a=>[...new Set(a.filter(Boolean))].sort();
-function mark(){
- return '<svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><circle cx="20" cy="20" r="16"/><circle cx="20" cy="20" r="9" stroke-dasharray="40 17" transform="rotate(-20 20 20)"/><path d="M20 20L33 7"/><circle cx="20" cy="20" r="2.2" fill="currentColor"/></svg>'
-}
 function cover(){
- const lead=board[0];
- const info=lanes.map((l,i)=>'<button data-lane="'+l+'"><i class="c'+i+'"></i>'+l+' <b>'+groups[l].length+'</b></button>').join('');
- const bad=U.excluded.slice().sort((a,b)=>b.tvl_usd-a.tvl_usd).slice(0,3);
-
- return `<header><div class="wrap flex"><h1>${mark()}Token Launch Radar</h1><span class="date">DefiLlama snapshot &nbsp; ${s.as_of}</span><button id="audit">Model checks ↗</button></div></header>
- <div class="wrap">
+ return `<div class="wrap">
+ <header class="flex"><h1>Token Launch <i>Radar</i></h1><div class="date">DefiLlama · ${s.as_of}</div><button id="audit">Model checks ↗</button></header>
  <section class="overview">
- <div class="ledger"><div class="flex"><h2>${all.size} protocols</h2><b class="${valid?'up':'down'}">${valid?'✓':'!'} ${watches}/${s.watchlist.length} watchlist</b></div>
- <div class="bar">${laneBar}</div><div class="legend">${info}</div>
- <div class="reject">Excluded &nbsp; ${bad.map(p=>esc(p.name)+' '+money(p.tvl_usd)).join(' · ')}</div></div>
- <div class="metrics"><div class="flex"><h2>Implied value = launch cap × peer rate</h2></div>
+ <div class="ledger"><div class="flex"><h2>${board.length} ranked <span>of ${all.size} protocols</span></h2><strong class="up">${watches}/${s.watchlist.length} watchlist</strong></div>
+ <div class="bar">${laneBar}</div><div class="legend">${lanes.map((l,i)=>'<button data-lane="'+l+'"><i class="c'+i+'"></i>'+l+' <b>'+groups[l].length+'</b></button>').join('')}</div>
+ <div class="reject">Off board · ${groups.Review.length} parent checks · ${esc(U.excluded.slice().sort((a,b)=>b.tvl_usd-a.tvl_usd).slice(0,2).map(p=>p.name+' excluded').join(' · '))}</div></div>
+ <div class="metrics"><h2>Implied value = launch cap × peer record rate</h2>
  <div class="strip">
- <div>Later median error<b>${P.later.metric.toFixed(2)}×</b><small>Kit ${P.tests[0].last.toFixed(2)}× · n = ${P.later.n}</small></div>
- <div>Top 10 stability<b>${pct(sum(board.slice(0,10),p=>p.top10)/10)}</b><small>Mean inclusion</small></div>
- <div>Brier loss<b>${f(R.cv.loss)}</b><small>${R.cv.n} peers · base ${f(R.tests[0].cv)}</small></div>
- <div>80% cap band<b>${pct(U.cover[1])}</b><small>${Math.round(U.cover[1]*P.later.n)}/${P.later.n} later caps</small></div></div></div>
+ <div>Median miss<b>${U.first.toFixed(2)}×</b><small>${P.cv.n} caps · 10 folds</small></div>
+ <div>Later miss<b>${U.last.toFixed(2)}×</b><small>Kit ${P.tests[0].last.toFixed(2)}×</small></div>
+ <div>80% band<b>${Math.round(U.cover[1]*P.later.n)}/${P.later.n}</b><small>Later caps inside</small></div>
+ <div>Record AUC<b>${f(R.cv.metric)}</b><small>${R.cv.n} peers</small></div></div></div>
  </section>
- <section class="proof">
- <div><h3>Ranking audit <button data-open="${esc(lead.slug)}">#1 ${esc(lead.name)} ↗</button></h3>
- <div class="math">${money(lead.cap)} × ${pct(lead.rate,2)} <b>= ${money(lead.implied_value_usd)}</b></div>
- ${pair('TVL halved',money(lead.halfSize))}${pair('Flat week',money(lead.flat))}${pair('Up to 365 days younger',money(lead.younger))}
- </div>
- <div><h3>Family holdouts <button id="inspect">All terms ↗</button></h3>
- <div class="testgrid"><span>Cap error ↓</span><span>Kit</span><span>Model</span>
- <span>10 folds · ${P.cv.n}</span><b>${P.tests[0].first.toFixed(2)}×</b><b class="up">${P.cv.metric.toFixed(2)}×</b>
- <span>Later · ${P.later.n}</span><b>${P.tests[0].last.toFixed(2)}×</b><b class="up">${P.later.metric.toFixed(2)}×</b>
- <span>Record AUC ↑</span><span>10 folds</span><span>Later ${R.later.n}</span>
- <span>Peer model</span><b>${f(R.cv.metric)}</b><b>${f(R.later.metric)}</b></div>
- </div>
- <div id="short"></div>
- </section>
- <div class="trust ${valid?'':'warn'}"><b>${valid?'✓ Both models refit':'! Audit mismatch'} · ${matches}/${board.length} rows</b><span>${ordered?'✓ Descending value':'Rank error'}</span><span>${draws} joint refits</span><span>Peer rate uses TVL, weekly flow and tracking age. It measures token records, not launch odds.</span></div>
+ <div class="trust ${valid?'':'warn'}"><b>${valid?'✓ Refit':'! Mismatch'} ${matches}/${board.length}</b><span>${draws} rank refits</span><span>Peer rate measures token records, not launch odds.</span><div id="picks"></div></div>
  <main id="main-board">
  <nav class="flex"><div id="tabs"></div><div class="actions"><button id="compare">Compare</button><button id="csv">CSV ↓</button><button id="json">JSON ↓</button></div></nav>
  <div class="tools"><input type="search" id="q" aria-label="Find a protocol" placeholder="Search name, chain or slug">
@@ -93,22 +68,24 @@ function cover(){
  ${choices('chain','All chains',unique(U.rows.flatMap(p=>p.chains)))}
  ${choices('verdict','All decisions',['Priority','Marginal','Skip','Pause','Verify'])}
  <button id="stress" aria-pressed="false"></button><button id="reset">Reset</button><button id="config" aria-expanded="false">Scenario</button></div>
- <div id="params" hidden>${picker('stake','Budget $',[500,1000,2500,5000,10000])}${picker('pool','Pool',[0,1,2,5,10],'%')}${picker('active','Active TVL',[20,40,60,100],'%')}${picker('days','Hold',[28,56,84,112],'d')}<span>4.5% annual carry · 10 bp friction</span></div>
+ <div id="params" hidden>${picker('stake','Budget $',[0,250,500,1000,2500,5000,10000])}${picker('pool','Pool',[0,1,2,5,10],'%')}${picker('active','Active TVL',[20,40,60,100],'%')}${picker('days','Hold',[0,28,42,56,70,84,112],'d')}<span>4.5% annual carry · 10 bp friction</span></div>
  <div class="flex summary"><strong id="count" aria-live="polite"></strong><span id="basis"></span></div>
- <div id="table"></div></main></div><dialog id="modal" aria-labelledby="title"></dialog>`
+ <div id="spread"><div id="table"></div><aside id="readout" hidden></aside></div></main></div><dialog id="modal" aria-labelledby="title"></dialog>`
 }
+const ends=board.flatMap(p=>[p.band[0],p.band[3]]),lo=Math.log(Math.min(...ends)),hi=Math.log(Math.max(...ends));
 function whisker(p){
- const [a,b,c,d]=p.band,x=v=>Math.max(0,Math.min(100,50+16*Math.log(v/2e7)));
- return `<div class="whisker" title="80% value band · ${money(a)} to ${money(d)}"><i style="left:${x(a)}%;width:${x(d)-x(a)}%"></i><em style="left:${x(b)}%;width:${x(c)-x(b)}%"></em><b style="left:${x(p.implied_value_usd)}%"></b></div>`
+ const [a,b,c,d]=p.band,x=v=>1+98*(Math.log(v)-lo)/(hi-lo);
+ return `<div class="whisker" title="Log scale · 80% · ${money(a)} to ${money(d)}"><i style="left:${x(a)}%;width:${x(d)-x(a)}%"></i><em style="left:${x(b)}%;width:${x(c)-x(b)}%"></em><b style="left:${x(p.implied_value_usd)}%"></b></div><small>${money(b)} – ${money(c)}</small>`
 }
-const rankCols=[['rank','Rank'],['name','Protocol'],['tvl_usd','TVL'],['change_7d','7 days'],['age','Tracked'],['cap','Launch cap'],['rate','Peer rate'],['implied_value_usd','Implied value'],['cost','Cost'],['hour','Net / h'],['stressHour','Stress / h'],['verdict','Decision']];
+const rankCols=[['rank','Rank'],['name','Protocol'],['tvl_usd','TVL'],['change_7d','7 days'],['age','Tracked'],['cap','Cap'],['rate','Peer'],['implied_value_usd','Implied · P25–75'],['hour','Net / h'],['verdict','Decision']];
 const rawCols=[['name','Protocol'],['category','Category'],['tvl_usd','TVL'],['change_7d','7 days'],['age','Tracked'],['mcap_usd','Market cap'],['reason','Record']];
-const raw=()=>['Recorded','Excluded'].includes(S.lane);
+const raw=()=>['Review','Recorded','Excluded'].includes(S.lane);
 function sortRows(a,b){
  const x=a[S.sort],y=b[S.sort];
  if(x==null||y==null)return (x==null)-(y==null);
  return S.dir*(typeof x==='number'?x-y:x.localeCompare(y))||a.slug.localeCompare(b.slug)
 }
+let focused='';
 function refresh(){
  const q=S.q.toLowerCase().trim(),other=raw();
  const source=other?groups[S.lane]:S.lane==='Pinned'?rows.filter(p=>pins.includes(p.slug)):S.lane==='Ranked'?rows:rows.filter(p=>p.lane===S.lane);
@@ -119,9 +96,12 @@ function refresh(){
  $('compare').textContent='Compare ('+pins.length+')';
  $('verdict').disabled=other;$('config').disabled=other;
  $('count').textContent=visible.length+' of '+source.length+(other?' protocols':' without a token record · '+visible.filter(p=>p.verdict==='Priority').length+' priority');
- $('basis').textContent=other?(S.lane==='Recorded'?'Token record · unranked':'Outside the candidate set'):'$'+num(S.stake)+' budget · '+S.pool+'% pool · '+S.active+'% active TVL · '+S.days+' days · Stress '+(S.pool/2)+'% / '+Math.min(S.active*2,100)+'% · simulation';
+ $('basis').textContent=other?(S.lane==='Recorded'?'Token recorded · unranked':S.lane==='Review'?'Above floor · independent issuance unverified':'Screened out'):(S.stake?'$'+num(S.stake):'Auto budget')+' · '+(S.days?S.days+'d':'Auto hold')+' · '+S.pool+'% pool / '+S.active+'% active TVL · stress '+S.pool/2+'% / '+Math.min(100,S.active*2)+'%';
  const cols=other?rawCols:rankCols;
  const head=cols.map(([k,t])=>'<th aria-sort="'+(S.sort===k?(S.dir===1?'ascending':'descending'):'none')+'"><button data-sort="'+k+'">'+t+(S.sort===k?(S.dir===1?' ↑':' ↓'):'')+'</button></th>').join('');
+ const pick=visible.find(p=>p.slug===focused)||visible[0];
+ focused=pick?.slug||'';
+ preview(other?null:pick);
  const body=visible.map(p=>{
   const key=esc(p.slug), name='<button class="name" data-open="'+key+'">'+esc(p.name)+'</button>';
   const common=[money(p.tvl_usd),'<span class="'+tone(p.change_7d)+'">'+delta(p.change_7d)+'</span>',days(p)];
@@ -129,9 +109,9 @@ function refresh(){
    ['<strong>'+p.rank+'</strong><small>'+p.range.join('–')+'</small>',
    '<button data-pin="'+key+'" class="pin" aria-label="Pin '+esc(p.name)+'" aria-pressed="'+pins.includes(p.slug)+'">'+(pins.includes(p.slug)?'★':'☆')+'</button>'+name+'<small>'+badge(p)+' '+esc(p.category)+'</small>',
    ...common,money(p.cap),'<span class="rate" style="--p:'+pct(p.rate)+'">'+pct(p.rate,1)+'</span>',
-   '<strong>'+money(p.implied_value_usd)+'</strong>'+whisker(p),usd(p.cost)+'<small>'+p.min+' min</small>',
-   '<b class="'+tone(p.hour)+'">'+usd(p.hour)+'</b>','<span class="'+tone(p.stressHour)+'">'+usd(p.stressHour)+'</span>',tag(p)+'<small>'+esc(p.chain)+'</small>'];
-  return '<tr data-row="'+key+'">'+cells.map((c,i)=>'<td data-label="'+cols[i][1]+'">'+c+'</td>').join('')+'</tr>'
+   '<strong>'+money(p.implied_value_usd)+'</strong>'+whisker(p),
+   '<b class="'+tone(p.hour)+'">'+usd(p.hour)+'</b><small>'+usd(p.cost)+' cost</small>',tag(p)+'<small>'+esc(p.chain)+'</small>'];
+  return '<tr data-row="'+key+'" class="'+(!other&&p===pick?'selected':'')+'">'+cells.map((c,i)=>'<td data-label="'+cols[i][1]+'">'+c+'</td>').join('')+'</tr>'
  }).join('');
  $('table').innerHTML=body?'<table class="board '+(other?'raw':'')+'"><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table>':'<div class="empty">'+(S.lane==='Pinned'&&!pins.length?'Star protocols on the ranked board to compare them.':'No matches. Reset filters to see the full board.')+'</div>';
 }
@@ -144,43 +124,75 @@ function show(title,content,kind=''){
 function plot(p){
  const x=v=>25+(Math.log10(v)-6.5)*86,y=v=>147-(Math.log10(Math.max(10000,v))-4)*24;
  const pts=U.caps.map(r=>'<circle cx="'+x(r.tvl_usd)+'" cy="'+y(r.mcap_usd)+'" r="'+(p.category===r.category?4:2.6)+'" fill="'+(p.category===r.category?'#2057d4':'#abc1d6')+'"><title>'+esc(r.name)+' '+money(r.mcap_usd)+'</title></circle>').join('');
- const line=[5e6,1e10].map(t=>x(t)+','+y(Math.exp(U.fit.predict({...p,tvl_usd:t})))).join(' ');
+ const line=[5e6,1e10].map(t=>x(t)+','+y(Math.exp(U.fit.predict({...p,tvl_usd:t*p.pricingTVL/p.tvl_usd})))).join(' ');
  return `<svg viewBox="0 0 353 171" role="img" aria-label="Peer market caps against TVL on logarithmic axes"><g stroke="#d8e1ef"><path d="M25 27H337 M25 75H337 M25 123H337 M25 148H337"/></g><g font-size="10" fill="#4b617a"><text y="21">$1B</text><text y="69">$10M</text><text y="117">$100K</text><text x="33" y="164">$5M</text><text x="146" y="164">TVL $100M</text><text x="299" y="164">$10B</text></g>${pts}<polyline points="${line}" stroke="#1959dc" stroke-width="2" fill="none"/><circle cx="${x(p.tvl_usd)}" cy="${y(p.cap)}" r="6" stroke="white" stroke-width="2" fill="#c44468"/></svg>`
+}
+function preview(p){
+ const e=$('readout');e.hidden=!p;
+ if(!p){e.innerHTML='';return}
+ e.innerHTML=`<div class="flex"><b class="up">#${p.rank} · ${esc(p.lane)}</b>${tag(p)}</div>
+ <h2>${esc(p.name)}</h2><small>${esc(p.category)} · ${esc(p.chain)}</small>
+ <h3>Valuation</h3>
+ ${p.related?'<small>Check possible token link · '+esc(p.related)+'</small>':''}
+ ${pair('TVL × weekly factor',money(p.tvl_usd)+' × '+f(p.pricingTVL/p.tvl_usd))}
+ ${pair('7d midpoint TVL',money(p.pricingTVL))}
+ ${pair('Curve × sector',money(p.cap/p.sectorFactor)+' × '+f(p.sectorFactor))}
+ ${pair('Conditional cap','$'+num(p.cap))}
+ ${pair('× Peer record rate',pct(p.rate,4))}
+ <div class="total">${pair('Implied value','$'+num(p.implied_value_usd))}</div>
+ ${pair('80% band',money(p.band[0])+' – '+money(p.band[3]))}
+ ${pair('Flat week',money(p.flat))}
+ ${pair('≤1 year younger',money(p.younger))}
+ ${pair('Rank P10–90',p.range.join(' – '))}
+ <h3>Cost &amp; time</h3>
+ ${pair('$'+num(p.stake)+' · '+p.days+' days',p.tx+' tx · '+p.min+' min')}
+ ${pair('Modeled allocation',usd(p.gross))}
+ ${pair('Fees + carry',usd(p.cost))}
+ ${pair('Net',usd(p.net))}
+ ${pair('Stress / h',usd(p.stressHour))}
+ <div class="${tone(p.lowNet)}">${pair('Low-bound net',usd(p.lowNet))}</div>
+ <button data-open="${esc(p.slug)}">Open 8-step plan ↗</button>
+ <small>Assumed fees and allocation. No verified drop.</small>`
 }
 function detail(key){
  const p=find(key)||U.rows.find(a=>a.slug===key);
  if(!p)return;
 
  const base=badge(p)+' <b>'+esc(p.category)+'</b> · TVL '+money(p.tvl_usd)+' · 7d '+delta(p.change_7d)+' · Tracked '+days(p);
- if(!p.rank)return show(p.name,base+'<p>'+esc(p.reason||p.gecko_id||p.symbol||'Market cap recorded')+' · '+money(p.mcap_usd)+'</p><p>'+esc(p.chains.join(', '))+'</p>');
+ if(!p.rank)return show(p.name,base+'<p>'+esc(p.reason||p.gecko_id||p.symbol||'Market cap recorded')+(p.related?' · possible link to '+esc(p.related):'')+' · '+money(p.mcap_usd)+'</p><p>'+esc(p.chains.join(', '))+'</p>');
  const peers=U.caps.slice().sort((a,b)=>(+(b.category===p.category))-(+(a.category===p.category))||Math.abs(Math.log(a.tvl_usd/p.tvl_usd))-Math.abs(Math.log(b.tvl_usd/p.tvl_usd))).slice(0,3);
- const risk=p.verdict==='Pause'?'TVL fell at least 10% this week. Stop and review exits.':p.flag?'Confirm the parent and token record before any test.':p.siblings?'Shared slug prefix. Check for a parent token.':p.verdict==='Skip'?'Costs meet or exceed this modeled allocation.':p.verdict==='Verify'?'Verify eligibility and the allocation basis first.':p.verdict==='Marginal'?'Net is positive but below $15 per active hour.':'Priority requires at least $15 per active hour. Confirm terms and exit liquidity first.';
+ const risk=p.verdict==='Pause'?'TVL fell at least 10% this week. Stop and review exits.':p.flag?'Confirm the parent and token record before any test.':p.siblings?'Shared slug prefix. Check for a parent token.':p.verdict==='Skip'?'Costs meet or exceed this modeled allocation.':p.verdict==='Verify'?'Confirm fee assumptions, eligibility and missing inputs first.':p.verdict==='Marginal'?'Net is positive but below $15 per active hour.':'Priority requires at least $15 per active hour. Confirm terms and exit liquidity first.';
  const stress=M.plan(p,S.stake,S.pool/2,Math.min(100,S.active*2),S.days);
+ const tiers=[...new Set([250,1000,2500,p.stake])].sort((a,b)=>a-b).map(v=>{
+  const t=M.plan(p,v,S.pool,S.active,p.days);
+  return '<span>$'+num(v)+' <b class="'+tone(t.hour)+'">'+usd(t.hour)+'/h</b></span>'
+ }).join('');
  const steps=p.steps.map((t,i)=>'<li><span>'+esc(t.text)+'</span><div>'+t.tx+' tx</div><b>'+usd(t.cost)+'</b><div>'+t.min+' min</div></li>').join('');
  const tilt=(x)=>x==null?'Unknown':money(x)+' ('+(x>p.implied_value_usd?'+':'')+((x/p.implied_value_usd-1)*100).toFixed(1)+'%)';
  show('#'+p.rank+'  '+p.name,`
  <div class="flex context"><div>${base}</div><button data-pin="${esc(key)}">${pins.includes(key)?'★ Pinned':'☆ Pin to compare'}</button></div>
  <div class="detail">
- <section><h3>Value bridge</h3>
+ <section><h3>Implied value</h3>
+ ${pair('7d midpoint TVL',money(p.pricingTVL))}
  ${pair('Launch cap','$'+num(p.cap))}${pair('× Peer record rate',pct(p.rate,4))}
  <div class="total">${pair('Implied value','$'+num(p.implied_value_usd))}</div>
- ${pair('P10–90 proxy',money(p.band[0])+' – '+money(p.band[3]))}
+ ${pair('80% value band',money(p.band[0])+' – '+money(p.band[3]))}
  ${pair('Rank P10–90',p.range.join(' – ')+' · '+pct(p.top10)+' top 10')}
  ${pair('Half TVL',tilt(p.halfSize))}${pair('Flat 7-day flow',tilt(p.flat))}${pair('Up to 365 days younger',tilt(p.younger))}
  <h3>Peer pricing</h3>${plot(p)}
- <small>Blue = same sector · Rose = modeled cap</small>
- ${peers.map(a=>pair(esc(a.name),money(a.mcap_usd))).join('')}
+ <small>Blue = same sector · Rose = model · TVL → cap</small>
+ ${peers.map(a=>pair(esc(a.name),money(a.tvl_usd)+' → '+money(a.mcap_usd))).join('')}
  <p>Cap slope ${f(U.fit.b[1]+U.fit.b[3]*Math.log(Math.max(1,p.chains.length)))} · asset pool ×${f(Math.exp(U.fit.b[2]*U.fit.vec(p)[2]))} · sector ×${f(p.sectorFactor)}. Tracked days use the listing date. Age effects stop at three years.</p></section>
  <section><div class="flex"><h3>Farm plan · ${esc(p.chain)}</h3>${tag(p)}</div>
  <div class="notice">${risk} ${p.verdict==='Pause'||p.verdict==='Skip'?'Illustrative costs only.':''}</div>
- <div class="planline">$${num(S.stake)} limit · ${S.days} days · ${p.tx} tx at ${usd(p.unit)}${p.assumed?' fallback':''} · ${p.min} min · ${usd(p.cost)} total</div>
- <ol>${steps}</ol>
+ <div class="planline">$${num(p.stake)} limit · ${p.days} days · ${p.tx} tx at ${usd(p.unit)}${p.assumed?' fallback':''} · ${p.min} min · ${usd(p.cost)} total</div>
+ <div class="tiers">${tiers}</div><ol>${steps}</ol>
  <div class="economic"><div>
  ${pair('Pool / active TVL',S.pool+'% / '+S.active+'%')}${pair('Pro rata allocation',usd(p.gross))}
  ${pair('Gas + friction',usd(p.gas)+' + '+usd(p.friction))}${pair('4.5% carry',usd(p.carry))}</div>
  <div>${pair('Break-even stake ≈',p.breakStake==null?'Unattainable':'$'+num(p.breakStake))}${pair('Break-even pool',pct(p.be/100,2))}${pair('No allocation¹',usd(-p.cost))}${pair('Net',usd(p.net))}<div class="total">${pair('Per active hour',usd(p.hour))}</div></div></div>
  <div class="stress">${pair('Stress · half pool, '+stress.active+'% active TVL',usd(stress.net)+' net · '+usd(stress.hour)+'/h')}</div>
- <div class="tail">${pair('Low valuation · base pool at '+money(p.band[0]),usd(p.lowNet)+' net')}</div>
+ <div class="${tone(p.lowNet)}">${pair('Low valuation · base pool at '+money(p.band[0]),usd(p.lowNet)+' net')}</div>
  <small>¹ Full cost reserve. Allocation = implied value × pool × min(1%, budget / active TVL). Rates and fees are assumptions. No verified drop, yield or principal protection.</small>
  </section></div>`,'wide')
 }
@@ -197,23 +209,23 @@ function audit(){
  ${grid(P,'Conditional market cap',true)}
  <h3>Coverage on later listings</h3>
  ${pair('Nominal 50% / 80% cap bands',pct(U.cover[0])+' / '+pct(U.cover[1]))}
- <p>Each held-out absolute log error expands its fold estimate both ways. Outward quantiles form cap bands using older peers. Value bands hold peer rate fixed. Rank ranges refit both models ${draws} times with shared draws and fixed terms.</p>
+ <p>Signed log errors from earlier peer folds set outward quantiles. Median later 80% upper/lower ratio ${U.width.toFixed(1)}× · log interval score ${U.intervalLoss.toFixed(2)} (lower is better). Value bands hold peer rate fixed. Rank ranges refit both models ${draws} times with shared draws and fixed terms.</p>
  <h3>Reconciliation</h3>${pair('Computed rows incl. plan vs board',matches+' / '+board.length)}
  ${pair('Distinct records',all.size+' / '+s.protocols.length)}${pair('Watchlist',watches+' / '+s.watchlist.length)}
  ${pair('Board implied total','$'+num(sum(board,p=>p.implied_value_usd)))}
- <p>ln(cap) = ${f(U.fit.b[0])} + (${f(U.fit.b[1])} + ${f(U.fit.b[3])} × ln(chains)) × ln(TVL / $100M) + (${f(U.fit.b[2])} × asset pool flag) + sector offset. Huber regression limits outlier influence. Sector residuals shrink by n / (n + 16).</p>
+ <p>ln(cap) = ${f(U.fit.b[0])} + (${f(U.fit.b[1])} + ${f(U.fit.b[3])} × ln(chains)) × ln(midpoint TVL / $100M) + (${f(U.fit.b[2])} × asset pool flag) + sector offset. Huber regression limits outlier influence. Sector residuals shrink by n / (n + 16).</p>
  </div><div>${grid(R,'Token record',false)}
  <h3>Peer calibration</h3><table><thead><tr><th>Bin</th><th>Peers</th><th>Fitted</th><th>Recorded</th></tr></thead><tbody>${bins}</tbody></table>
  <p>Token labels use symbol, Gecko ID or market cap. All non-bridge, non-exchange, non-liquid-staking categories except Restaked BTC enter the peer pool, including versioned products. Positive caps train pricing.</p>
  </div></div>
  <p>Group folds hold out matching slug prefixes together. Four expanding splits test the latest 40% of dated listings, keeping dates intact. Optional terms must reduce log error or Brier loss on both splits. Noise is a hash control. These are selection diagnostics on one snapshot, not a historical backtest.</p>
- <p>Rate uses capped tracking age (missing = 3 years plus a flag), size × age, size hinges, weekly flow clipped at ±40 points (missing = flat), a drop flag, prefix frequency, sector counts excluding own family, asset class, product and chain flags. Each ranked rate excludes its own group. A shared prefix is a clue, not proof of common ownership.</p>`,'wide')
+ <p>7d midpoint TVL = current TVL × √(1 + weekly move clipped to ±40%, missing = flat). This continuation scenario affects price only. Auto uses $1,000 ($2,500 at ≥$2/tx), 42–70 days by age plus 14 for lock or access checks. Rate uses capped tracking age (missing = 3 years plus a flag), size × age, size hinges, prefix frequency, sector counts excluding own family, asset class, product and chain flags. Each ranked rate excludes its own group. A shared prefix is a clue, not proof of common ownership.</p>`,'wide')
 }
 function compare(){
  const chosen=pins.map(find);
  if(!chosen.length)return show('Compare protocols','Star up to four ranked rows, then open Compare.');
- const items=[['Rank',p=>'#'+p.rank],['Range',p=>p.range.join('–')],['Implied',p=>money(p.implied_value_usd)],['Peer rate',p=>pct(p.rate,1)],['Chain',p=>esc(p.chain)],['Cost',p=>usd(p.cost)],['Net / h',p=>usd(p.hour)],['Stress / h',p=>usd(p.stressHour)],['Low-bound net',p=>usd(p.lowNet)],['Break-even pool',p=>pct(p.be/100,2)],['Decision',tag]];
- show('Compare · $'+num(S.stake)+' per protocol','<div class="comparison">'+chosen.map(p=>'<section><button class="name" data-open="'+esc(p.slug)+'">'+esc(p.name)+'</button>'+items.map(([l,fn])=>pair(l,fn(p))).join('')+'</section>').join('')+'</div>')
+ const items=[['Rank',p=>'#'+p.rank],['Range',p=>p.range.join('–')],['Implied',p=>money(p.implied_value_usd)],['Peer rate',p=>pct(p.rate,1)],['Chain',p=>esc(p.chain)],['Stake / days',p=>'$'+num(p.stake)+' / '+p.days],['Cost',p=>usd(p.cost)],['Net / h',p=>usd(p.hour)],['Stress / h',p=>usd(p.stressHour)],['Low-bound net',p=>usd(p.lowNet)],['Break-even pool',p=>pct(p.be/100,2)],['Decision',tag]];
+ show('Compare protocols','<div class="comparison">'+chosen.map(p=>'<section><button class="name" data-open="'+esc(p.slug)+'">'+esc(p.name)+'</button>'+items.map(([l,fn])=>pair(l,fn(p))).join('')+'</section>').join('')+'</div>')
 }
 function download(format){
  const data=visible.map(p=>{if(raw())return p;const {farm,farm_steps,steps,...rest}=p;return {...rest,steps}});
@@ -225,7 +237,7 @@ function download(format){
 function togglePin(key){
  if(!pins.includes(key)&&pins.length===4)return show('Four protocols pinned','Unstar a protocol before adding another.');
  pins=pins.includes(key)?pins.filter(x=>x!==key):[...pins,key];
- try{localStorage.setItem('radar-pins-v8',JSON.stringify(pins))}catch{}
+ try{localStorage.setItem('radar-pins-v9',JSON.stringify(pins))}catch{}
  refresh();if($('modal').open)detail(key)
 }
 function mount(){app.innerHTML=cover();app.setAttribute('aria-busy','false');recalc();refresh()}
@@ -233,19 +245,23 @@ app.addEventListener('click',event=>{
  const btn=event.target.closest('button'),el=btn||event.target.closest('tr');
  if(!el)return;
  const {sort,lane,pin,open,row}=el.dataset;
- if(lane){S.lane=lane;S.stressOnly=false;S.sort=raw()?'tvl_usd':'rank';S.dir=raw()?-1:1;if(raw()){$('params').hidden=true;$('config').setAttribute('aria-expanded','false')}refresh()}
- else if(sort){S.dir=S.sort===sort?-S.dir:['name','rank','category','verdict','reason'].includes(sort)?1:-1;S.sort=sort;refresh()}
+ if(lane){focused='';S.lane=lane;S.stressOnly=false;S.sort=raw()?'tvl_usd':'rank';S.dir=raw()?-1:1;if(raw()){$('params').hidden=true;$('config').setAttribute('aria-expanded','false')}refresh()}
+ else if(sort){focused="";S.dir=S.sort===sort?-S.dir:['name','rank','category','verdict','reason'].includes(sort)?1:-1;S.sort=sort;refresh()}
  else if(pin)togglePin(pin);
- else if(open||row)detail(open||row);
+ else if(row&&!raw()&&$('readout').offsetWidth){focused=row;refresh()}
+ else if(open||row){
+  if(open&&!raw()&&visible.some(p=>p.slug===open)){focused=open;refresh()}
+  detail(open||row)
+ }
  else if(el.id==='stress'){
   S.stressOnly=!S.stressOnly;
   refresh()
  }
  else if(el.id==='config'){$('params').hidden=!$('params').hidden;el.setAttribute('aria-expanded',!$('params').hidden)}
- else if(el.id==='audit'||el.id==='inspect')audit();
+ else if(el.id==='audit')audit();
  else if(el.id==='close')$('modal').close();
  else if(el.id==='compare')compare();
- else if(el.id==='reset'){S={...settings};mount()}
+ else if(el.id==='reset'){S={...settings};focused='';mount()}
  else if(['csv','json'].includes(el.id))download(el.id)
 });
 app.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;refresh()}});

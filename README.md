@@ -1,4 +1,4 @@
-# Token Launch Radar V8
+# Token Launch Radar V9
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/Mistmur/token-launch-radar-v6/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -23,16 +23,22 @@ Open `out/dashboard/index.html` locally. The competition defaults are `/input` a
 - `screenshots/` holds offline browser captures. The fourth image shows model validation.
 - `vendor/makefun-board.ts` is the unchanged kit dossier writer.
 
-## Interpretation
+## V9 decisions
 
-The watchlist, early and review lanes have no token recorded. An off-list protocol over the floor needs independent verification of its parent. Bridge and wrapper screens apply outside the required watchlist. A token record alone does not establish current trading or independent issuance.
+The board ranks all 40 watchlist records and 138 screened records below the threshold. The 18 above-floor omissions from the official watchlist stay in Review until parentage can be checked. A missing token record is inconclusive. A matching slug prefix is a warning, not proof of common ownership.
 
-Rank is conditional peer capitalization times a cross-fitted peer token-record share. Matching first slug segments stay together in validation. Optional terms must lower loss on both prefix folds and later listing groups. Both checks use one snapshot and inform model selection. The diagnostics cannot establish future launch probability or timing. Bands use out-of-fold cap residuals. Each later coverage check learns its quantiles from earlier listings only. The 200 joint bootstrap refits hold selected terms fixed. The table reports 10th to 90th percentile ranks. Top ten stability averages the inclusion frequencies of the current top ten.
+Click a row on wide screens to inspect pricing and economics beside the board. Click its name for the complete route. On small screens a row opens the route directly. Use Scenario for common overrides. The stress filter applies to your subset. The links above it always show the three highest stressed hourly results among eligible Priority cases across all ranked rows.
 
-Pricing uses ridge-regularized Huber regression on log TVL, an asset-pool category flag and log size times log chain count. Sector residuals are clipped and shrunk toward zero. Each held-out absolute log residual produces bounds around the corresponding fold prediction. The nominal 80% cap band covered 24 of 27 later listings. This small diagnostic sample gives no guarantee of future coverage. Value intervals fix the token rate. The rate fit also uses product and network indicators. Possible links inferred from slug prefixes require manual verification.
+### Pricing
 
-Use Ranking audit to inspect the top implied value under one change at a time. Positive under stress lists up to three Priority rows across the entire board by stressed net per hour. The stress filter applies to the selected subset. The approximate minimum stake covers modeled costs before cent rounding and respects the 1% capture cap.
+A Huber regression with ridge shrinkage estimates log market cap from log size, an asset pool indicator and the interaction of log size and log chain count, with a shrunk sector adjustment. The weekly scenario takes the geometric midpoint of current TVL and one repeat of the seven-day move, clipped to ±40%. Missing movement uses flat pricing and a verification flag. This is an explicit sensitivity assumption. It removes the previous cliff just below −5%. The −10% exit warning remains a separate risk rule.
 
-Budget, allocation, active liquidity, opportunity cost, fees, times and routes are hypothetical. Verify availability, eligibility, exits and actual charges before acting. No rewards are assumed to exist. An impairment or loss can exceed the modeled costs. The scenario only changes economics and leaves the submitted order intact.
+A logistic regression estimates the prevalence of a token record across 518 peers. It excludes weekly flow, with each scored row held out alongside matching slug prefixes. Age uses tracking time capped at three years. Missing age uses the cap and an indicator. Multiply the rounded conditional cap by the structural rate and round to dollars for the board. This does not predict issuance or timing.
 
-License MIT. The V8 competition build is on feature/v8-evidence. The badges track the repository on Make.fun.
+Model checks compare ten family folds and four later listing cohorts in one snapshot. They inform term selection and are not an independent backtest. Signed log-cap residuals from inner group folds determine outward 10/25/75/90 percentiles. Later-dated coverage recalibrates on the preceding peers. For the nominal 80% band, the log interval score is log width plus ten times the log distance beyond either bound. Smaller is better. Value bands fix the record rate. The blue bars share a log axis spanning all ranked bounds. The rank ranges use 200 paired family bootstraps with fixed terms.
+
+### Scenario assumptions
+
+Auto selects $1,000 at low fees and $2,500 when estimated cost per transaction reaches $2. Holding periods are 70 days below 180 tracked days, 56 below one year or if unknown, and 42 otherwise. Restricted and locked routes add 14 days. The fee fallback is $0.75 and forces verification. The default 5% pool and 40% active TVL are scenario inputs. Stress halves the pool and doubles participation up to 100%. The low-bound net independently tests the base pool at the low valuation. No allocation, eligibility, yield, fees or withdrawal terms are verified. Losses can exceed modeled costs.
+
+License MIT. Local V9 candidate on feature/v9-radar. The badges track the competition repository.
